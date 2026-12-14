@@ -215,16 +215,16 @@
 
   // Language mapping for translation & TTS
   const LANG_META = {
-    "en-US": { tl: "en", ttsCode: "en-US", label: "English" },
-    "en-GB": { tl: "en", ttsCode: "en-GB", label: "English UK" },
-    "vi-VN": { tl: "vi", ttsCode: "vi", label: "Tiếng Việt" },
-    "zh-CN": { tl: "zh-CN", ttsCode: "zh-CN", label: "中文" },
-    "ja-JP": { tl: "ja", ttsCode: "ja", label: "日本語" },
-    "fr-FR": { tl: "fr", ttsCode: "fr", label: "Français" },
-    "ar-SA": { tl: "ar", ttsCode: "ar", label: "العربية" },
-    "es-ES": { tl: "es", ttsCode: "es", label: "Español" },
-    "ko-KR": { tl: "ko", ttsCode: "ko", label: "한국어" },
-    "de-DE": { tl: "de", ttsCode: "de", label: "Deutsch" }
+    "en-US": { tl: "en", ttsCodes: ["en-US", "en"], label: "English" },
+    "en-GB": { tl: "en", ttsCodes: ["en-GB", "en"], label: "English UK" },
+    "vi-VN": { tl: "vi", ttsCodes: ["vi-VN", "vi"], label: "Tiếng Việt" },
+    "zh-CN": { tl: "zh-CN", ttsCodes: ["zh-CN", "zh"], label: "中文" },
+    "ja-JP": { tl: "ja", ttsCodes: ["ja-JP", "ja"], label: "日本語" },
+    "fr-FR": { tl: "fr", ttsCodes: ["fr-FR", "fr"], label: "Français" },
+    "ar-SA": { tl: "ar", ttsCodes: ["ar-SA", "ar"], label: "العربية" },
+    "es-ES": { tl: "es", ttsCodes: ["es-ES", "es"], label: "Español" },
+    "ko-KR": { tl: "ko", ttsCodes: ["ko-KR", "ko"], label: "한국어" },
+    "de-DE": { tl: "de", ttsCodes: ["de-DE", "de"], label: "Deutsch" }
   };
 
   let allArticles = [];
@@ -235,14 +235,13 @@
   let activeRadioIndex = -1;
   let wakeLock = null;
   let availableVoices = [];
-  let playSessionId = 0; // Prevents overlapping async audio calls
+  let playSessionId = 0;
 
   const translationCache = new Map();
   const synth = window.speechSynthesis;
   const radioAudio = document.getElementById("liveAudioPlayer");
   const fallbackAudio = document.getElementById("ttsFallbackAudio");
 
-  // Load and cache browser/OS voices reliably on Android & Desktop
   function loadVoices() {
     availableVoices = synth.getVoices();
   }
@@ -348,10 +347,8 @@
     }).join("");
   }
 
-  // Translate article into the chosen local language in real time
   async function getLocalizedArticle(art, targetLang) {
-    const meta = LANG_META[targetLang] || { tl: "en", ttsCode: "en-US" };
-    // If article is already natively in the selected language, return as-is
+    const meta = LANG_META[targetLang] || { tl: "en", ttsCodes: ["en-US", "en"] };
     if (art.srcLang === meta.tl || (art.srcLang === "en" && meta.tl === "en")) {
       return { title: art.title, desc: art.desc };
     }
@@ -384,77 +381,108 @@
     }
   }
 
-  // Find best native voice installed on the device
   function findNativeVoice(targetLang) {
     if (!availableVoices.length) availableVoices = synth.getVoices();
     const full = targetLang.toLowerCase();
     const base = full.split("-")[0];
 
-    // 1. Exact locale match (e.g., vi-VN, zh-CN, ja-JP)
+    // 1. Exact locale match (e.g., zh-CN, vi-VN)
     let voice = availableVoices.find(v => v.lang.toLowerCase().replace("_", "-") === full);
-    // 2. Base language match (e.g., vi, zh, ja)
+    // 2. Base language or Chinese variant match (zh-CN, zh-TW, zh-HK, cmn, yue)
     if (!voice) {
-      voice = availableVoices.find(v => v.lang.toLowerCase().startsWith(base + "-") || v.lang.toLowerCase() === base);
+      voice = availableVoices.find(v => {
+        const l = v.lang.toLowerCase().replace("_", "-");
+        if (base === "zh") {
+          return l.startsWith("zh") || l.includes("cmn") || l.includes("yue");
+        }
+        return l.startsWith(base + "-") || l === base;
+      });
     }
     return voice || null;
   }
 
-  // Cloud TTS Audio Fallback when a phone lacks an offline language voice pack
-  function speakViaCloudFallback(text, targetLang, rate, session) {
-    const meta = LANG_META[targetLang] || { ttsCode: "en" };
-    // Split text into safe ~180-char chunks at sentence/word boundaries
+  // Split text cleanly into chunks safe for both spaced and CJK (Chinese/Japanese) languages
+  function splitTextForAudio(text, maxLen = 140) {
+    const clean = text.replace(/\s+/g, " ").trim();
+    if (!clean) return [];
+    const chars = Array.from(clean); // Safe for Unicode/CJK/emoji
     const chunks = [];
-    let remaining = text.trim();
-    while (remaining.length > 0) {
-      if (remaining.length <= 180) {
-        chunks.push(remaining);
-        break;
+    let buf = "";
+
+    for (const ch of chars) {
+      buf += ch;
+      const isBreakChar = /[。！？；.!?\n]/.test(ch);
+      if ((isBreakChar && buf.length >= 25) || buf.length >= maxLen) {
+        const trimmed = buf.trim();
+        if (trimmed) chunks.push(trimmed);
+        buf = "";
       }
-      let cut = remaining.lastIndexOf(".", 180);
-      if (cut < 60) cut = remaining.lastIndexOf(" ", 180);
-      if (cut < 40) cut = 180;
-      chunks.push(remaining.slice(0, cut + 1).trim());
-      remaining = remaining.slice(cut + 1).trim();
+    }
+    if (buf.trim()) chunks.push(buf.trim());
+    return chunks;
+  }
+
+  function speakViaCloudFallback(text, targetLang, rate, session) {
+    const meta = LANG_META[targetLang] || { ttsCodes: ["en-US", "en"] };
+    const chunks = splitTextForAudio(text, 140);
+    if (!chunks.length) {
+      if (isPlayingTTS && session === playSessionId) {
+        currentIndex = (currentIndex + 1) % filteredArticles.length;
+        speakCurrent();
+      }
+      return;
     }
 
     let chunkIdx = 0;
-    const playNextChunk = () => {
+    const playNextChunk = (codeIdx = 0) => {
       if (!isPlayingTTS || session !== playSessionId) return;
       if (chunkIdx >= chunks.length) {
         currentIndex = (currentIndex + 1) % filteredArticles.length;
         speakCurrent();
         return;
       }
+
+      const tlCode = meta.ttsCodes[codeIdx] || meta.ttsCodes[0];
       const q = encodeURIComponent(chunks[chunkIdx]);
-      fallbackAudio.src = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(meta.ttsCode)}&q=${q}`;
+      fallbackAudio.src = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tlCode)}&q=${q}`;
       fallbackAudio.playbackRate = rate;
+
       fallbackAudio.onended = () => {
         chunkIdx++;
-        playNextChunk();
+        playNextChunk(0);
       };
+
       fallbackAudio.onerror = () => {
-        // Advance to next article on network error
-        if (isPlayingTTS && session === playSessionId) {
-          currentIndex = (currentIndex + 1) % filteredArticles.length;
-          setTimeout(speakCurrent, 400);
+        if (!isPlayingTTS || session !== playSessionId) return;
+        // Try alternate language code (e.g., "zh" if "zh-CN" failed) before skipping chunk
+        if (codeIdx + 1 < meta.ttsCodes.length) {
+          playNextChunk(codeIdx + 1);
+        } else {
+          chunkIdx++;
+          playNextChunk(0);
         }
       };
+
       fallbackAudio.play().catch(() => {
-        if (isPlayingTTS && session === playSessionId) {
-          currentIndex = (currentIndex + 1) % filteredArticles.length;
-          setTimeout(speakCurrent, 500);
+        if (!isPlayingTTS || session !== playSessionId) return;
+        if (codeIdx + 1 < meta.ttsCodes.length) {
+          playNextChunk(codeIdx + 1);
+        } else {
+          chunkIdx++;
+          playNextChunk(0);
         }
       });
     };
 
-    playNextChunk();
+    playNextChunk(0);
   }
 
   function stopAllSpeech() {
     playSessionId++;
     synth.cancel();
     fallbackAudio.pause();
-    fallbackAudio.src = "";
+    fallbackAudio.removeAttribute("src");
+    fallbackAudio.load();
   }
 
   function togglePlay() {
@@ -487,12 +515,11 @@
     const art = filteredArticles[currentIndex];
     const lang = document.getElementById("langSelect").value;
     const rate = parseFloat(document.getElementById("rateSelect").value);
-    const meta = LANG_META[lang] || { label: lang };
+    const meta = LANG_META[lang] || { label: lang, ttsCodes: ["en-US", "en"] };
 
     document.getElementById("playPauseBtn").textContent = "⏸ Pause Audio";
     document.getElementById("nowPlaying").textContent = `🌐 Translating to ${meta.label}...`;
 
-    // 1. Translate headline + summary into the chosen local language
     const localized = await getLocalizedArticle(art, lang);
     if (!isPlayingTTS || session !== playSessionId) return;
 
@@ -501,10 +528,9 @@
     updateDockUI(localized);
     updateMediaSession(art, localized);
 
-    const textToRead = `${art.channelName}. ${localized.title}. ${localized.desc}`;
+    const textToRead = `${art.channelName}。${localized.title}。${localized.desc}`;
     const nativeVoice = findNativeVoice(lang);
 
-    // 2. Use native OS voice if installed; otherwise use Cloud Native Audio Fallback
     if (nativeVoice) {
       const utter = new SpeechSynthesisUtterance(textToRead);
       utter.voice = nativeVoice;
@@ -521,7 +547,6 @@
       utter.onerror = (e) => {
         if (e.error === "interrupted" || e.error === "canceled") return;
         if (isPlayingTTS && session === playSessionId) {
-          // Fallback to cloud native TTS if OS engine fails
           speakViaCloudFallback(textToRead, lang, rate, session);
         }
       };
