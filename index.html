@@ -25,12 +25,12 @@
       --border: rgba(255, 255, 255, 0.08);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: var(--bg); color: var(--text); padding-bottom: 165px; -webkit-tap-highlight-color: transparent; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 175px; -webkit-tap-highlight-color: transparent; }
 
     /* Header */
     header {
       position: sticky; top: 0; z-index: 50;
-      background: rgba(7, 11, 20, 0.92); backdrop-filter: blur(12px);
+      background: rgba(7, 11, 20, 0.94); backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border); padding: 14px 16px;
     }
     .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
@@ -168,6 +168,7 @@
 </main>
 
 <audio id="liveAudioPlayer" preload="none"></audio>
+<audio id="ttsFallbackAudio" preload="none"></audio>
 
 <div class="dock">
   <div class="now-playing" id="nowPlaying">Ready — Tap Play Nonstop for hands-free world briefing</div>
@@ -194,22 +195,37 @@
     { name: "VOA Global News", url: "https://voa-28.akacast.akamaistream.net/7/54/322040/v1/ibb.akacast.akamaistream.net/voa-28" }
   ];
 
-  // 2. Global & Regional Newsroom RSS Feeds
+  // 2. Global & Regional Newsroom RSS Feeds (includes native local feeds + global feeds)
   const CHANNELS = [
-    { id: "ALL", name: "🌐 All World", rss: null },
-    { id: "BBC", name: "BBC News", rss: "https://feeds.bbci.co.uk/news/world/rss.xml" },
-    { id: "CNN", name: "CNN World", rss: "http://rss.cnn.com/rss/edition_world.rss" },
-    { id: "AJ", name: "Al Jazeera", rss: "https://www.aljazeera.com/xml/rss/all.xml" },
-    { id: "CNA", name: "CNA Asia", rss: "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511" },
-    { id: "REUTERS", name: "Reuters", rss: "https://news.google.com/rss/search?q=site:reuters.com&hl=en-US&gl=US&ceid=US:en" },
-    { id: "FOX", name: "Fox News", rss: "https://moxie.foxnews.com/google-publisher/world.xml" },
-    { id: "FRANCE24", name: "France 24", rss: "https://www.france24.com/en/rss" },
-    { id: "NHK", name: "NHK Japan", rss: "https://www3.nhk.or.jp/rss/news/cat0.xml" },
-    { id: "VN", name: "Vietnam News", rss: "https://e.vnexpress.net/rss/news.rss" },
-    { id: "SAHARA", name: "Sahara Reporters", rss: "https://saharareporters.com/rss.xml" },
-    { id: "CCTV", name: "CCTV / CGTN", rss: "https://www.cgtn.com/subscribe/rss/section/world.xml" },
-    { id: "GNEWS", name: "Google News", rss: "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en" }
+    { id: "ALL", name: "🌐 All World", rss: null, srcLang: "en" },
+    { id: "BBC", name: "BBC News", rss: "https://feeds.bbci.co.uk/news/world/rss.xml", srcLang: "en" },
+    { id: "CNN", name: "CNN World", rss: "http://rss.cnn.com/rss/edition_world.rss", srcLang: "en" },
+    { id: "AJ", name: "Al Jazeera", rss: "https://www.aljazeera.com/xml/rss/all.xml", srcLang: "en" },
+    { id: "CNA", name: "CNA Asia", rss: "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511", srcLang: "en" },
+    { id: "REUTERS", name: "Reuters", rss: "https://news.google.com/rss/search?q=site:reuters.com&hl=en-US&gl=US&ceid=US:en", srcLang: "en" },
+    { id: "FOX", name: "Fox News", rss: "https://moxie.foxnews.com/google-publisher/world.xml", srcLang: "en" },
+    { id: "FRANCE24", name: "France 24", rss: "https://www.france24.com/en/rss", srcLang: "en" },
+    { id: "NHK", name: "NHK Japan", rss: "https://www3.nhk.or.jp/rss/news/cat0.xml", srcLang: "ja" },
+    { id: "VN", name: "VnExpress (VN)", rss: "https://vnexpress.net/rss/tin-moi-nhat.rss", srcLang: "vi" },
+    { id: "VN_EN", name: "Vietnam News (EN)", rss: "https://e.vnexpress.net/rss/news.rss", srcLang: "en" },
+    { id: "SAHARA", name: "Sahara Reporters", rss: "https://saharareporters.com/rss.xml", srcLang: "en" },
+    { id: "CCTV", name: "CCTV / CGTN", rss: "https://www.cgtn.com/subscribe/rss/section/world.xml", srcLang: "en" },
+    { id: "GNEWS", name: "Google News", rss: "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en", srcLang: "en" }
   ];
+
+  // Language mapping for translation & TTS
+  const LANG_META = {
+    "en-US": { tl: "en", ttsCode: "en-US", label: "English" },
+    "en-GB": { tl: "en", ttsCode: "en-GB", label: "English UK" },
+    "vi-VN": { tl: "vi", ttsCode: "vi", label: "Tiếng Việt" },
+    "zh-CN": { tl: "zh-CN", ttsCode: "zh-CN", label: "中文" },
+    "ja-JP": { tl: "ja", ttsCode: "ja", label: "日本語" },
+    "fr-FR": { tl: "fr", ttsCode: "fr", label: "Français" },
+    "ar-SA": { tl: "ar", ttsCode: "ar", label: "العربية" },
+    "es-ES": { tl: "es", ttsCode: "es", label: "Español" },
+    "ko-KR": { tl: "ko", ttsCode: "ko", label: "한국어" },
+    "de-DE": { tl: "de", ttsCode: "de", label: "Deutsch" }
+  };
 
   let allArticles = [];
   let filteredArticles = [];
@@ -218,9 +234,22 @@
   let isPlayingTTS = false;
   let activeRadioIndex = -1;
   let wakeLock = null;
+  let availableVoices = [];
+  let playSessionId = 0; // Prevents overlapping async audio calls
 
+  const translationCache = new Map();
   const synth = window.speechSynthesis;
   const radioAudio = document.getElementById("liveAudioPlayer");
+  const fallbackAudio = document.getElementById("ttsFallbackAudio");
+
+  // Load and cache browser/OS voices reliably on Android & Desktop
+  function loadVoices() {
+    availableVoices = synth.getVoices();
+  }
+  loadVoices();
+  if (synth.onvoiceschanged !== undefined) {
+    synth.onvoiceschanged = loadVoices;
+  }
 
   function init() {
     renderRadios();
@@ -259,6 +288,7 @@
           return data.items.slice(0, 6).map(item => ({
             channelId: ch.id,
             channelName: ch.name,
+            srcLang: ch.srcLang || "en",
             title: stripHtml(item.title),
             desc: stripHtml(item.description || item.content || ""),
             link: item.link,
@@ -292,30 +322,145 @@
 
   function renderFeed() {
     const container = document.getElementById("newsFeed");
+    const targetLang = document.getElementById("langSelect").value;
     if (!filteredArticles.length) {
       container.innerHTML = `<div class="status-msg">No stories loaded yet. Check connection or tap ↻ Live.</div>`;
       return;
     }
-    container.innerHTML = filteredArticles.map((art, idx) => `
-      <article class="news-card ${isPlayingTTS && idx === currentIndex ? 'speaking' : ''}" id="card-${idx}" onclick="playAt(${idx})">
-        <div class="card-meta">
-          <span>${art.channelName}</span>
-          <span class="time">${art.timeStr}</span>
-        </div>
-        <div class="card-title">${art.title}</div>
-        <div class="card-desc">${art.desc}</div>
-        <div class="card-actions">
-          <span class="listen-tag">${isPlayingTTS && idx === currentIndex ? '🔊 Reading Now...' : '▶ Tap to Listen'}</span>
-          <a class="ext-link" href="${art.link}" target="_blank" onclick="event.stopPropagation()">Full Story ↗</a>
-        </div>
-      </article>
-    `).join("");
+    container.innerHTML = filteredArticles.map((art, idx) => {
+      const cached = translationCache.get(`${art.link}::${targetLang}`);
+      const displayTitle = cached ? cached.title : art.title;
+      const displayDesc = cached ? cached.desc : art.desc;
+      return `
+        <article class="news-card ${isPlayingTTS && idx === currentIndex ? 'speaking' : ''}" id="card-${idx}" onclick="playAt(${idx})">
+          <div class="card-meta">
+            <span>${art.channelName}</span>
+            <span class="time">${art.timeStr}</span>
+          </div>
+          <div class="card-title">${displayTitle}</div>
+          <div class="card-desc">${displayDesc}</div>
+          <div class="card-actions">
+            <span class="listen-tag">${isPlayingTTS && idx === currentIndex ? '🔊 Reading Now...' : '▶ Tap to Listen'}</span>
+            <a class="ext-link" href="${art.link}" target="_blank" onclick="event.stopPropagation()">Full Story ↗</a>
+          </div>
+        </article>
+      `;
+    }).join("");
+  }
+
+  // Translate article into the chosen local language in real time
+  async function getLocalizedArticle(art, targetLang) {
+    const meta = LANG_META[targetLang] || { tl: "en", ttsCode: "en-US" };
+    // If article is already natively in the selected language, return as-is
+    if (art.srcLang === meta.tl || (art.srcLang === "en" && meta.tl === "en")) {
+      return { title: art.title, desc: art.desc };
+    }
+
+    const cacheKey = `${art.link}::${targetLang}`;
+    if (translationCache.has(cacheKey)) {
+      return translationCache.get(cacheKey);
+    }
+
+    try {
+      const translateText = async (txt) => {
+        if (!txt) return "";
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(meta.tl)}&dt=t&q=${encodeURIComponent(txt.slice(0, 500))}`;
+        const r = await fetch(url);
+        const data = await r.json();
+        return data[0].map(part => part[0]).join("");
+      };
+
+      const [tTitle, tDesc] = await Promise.all([
+        translateText(art.title),
+        translateText(art.desc)
+      ]);
+
+      const localized = { title: tTitle || art.title, desc: tDesc || art.desc };
+      translationCache.set(cacheKey, localized);
+      return localized;
+    } catch (err) {
+      console.warn("Translation fallback to original:", err);
+      return { title: art.title, desc: art.desc };
+    }
+  }
+
+  // Find best native voice installed on the device
+  function findNativeVoice(targetLang) {
+    if (!availableVoices.length) availableVoices = synth.getVoices();
+    const full = targetLang.toLowerCase();
+    const base = full.split("-")[0];
+
+    // 1. Exact locale match (e.g., vi-VN, zh-CN, ja-JP)
+    let voice = availableVoices.find(v => v.lang.toLowerCase().replace("_", "-") === full);
+    // 2. Base language match (e.g., vi, zh, ja)
+    if (!voice) {
+      voice = availableVoices.find(v => v.lang.toLowerCase().startsWith(base + "-") || v.lang.toLowerCase() === base);
+    }
+    return voice || null;
+  }
+
+  // Cloud TTS Audio Fallback when a phone lacks an offline language voice pack
+  function speakViaCloudFallback(text, targetLang, rate, session) {
+    const meta = LANG_META[targetLang] || { ttsCode: "en" };
+    // Split text into safe ~180-char chunks at sentence/word boundaries
+    const chunks = [];
+    let remaining = text.trim();
+    while (remaining.length > 0) {
+      if (remaining.length <= 180) {
+        chunks.push(remaining);
+        break;
+      }
+      let cut = remaining.lastIndexOf(".", 180);
+      if (cut < 60) cut = remaining.lastIndexOf(" ", 180);
+      if (cut < 40) cut = 180;
+      chunks.push(remaining.slice(0, cut + 1).trim());
+      remaining = remaining.slice(cut + 1).trim();
+    }
+
+    let chunkIdx = 0;
+    const playNextChunk = () => {
+      if (!isPlayingTTS || session !== playSessionId) return;
+      if (chunkIdx >= chunks.length) {
+        currentIndex = (currentIndex + 1) % filteredArticles.length;
+        speakCurrent();
+        return;
+      }
+      const q = encodeURIComponent(chunks[chunkIdx]);
+      fallbackAudio.src = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(meta.ttsCode)}&q=${q}`;
+      fallbackAudio.playbackRate = rate;
+      fallbackAudio.onended = () => {
+        chunkIdx++;
+        playNextChunk();
+      };
+      fallbackAudio.onerror = () => {
+        // Advance to next article on network error
+        if (isPlayingTTS && session === playSessionId) {
+          currentIndex = (currentIndex + 1) % filteredArticles.length;
+          setTimeout(speakCurrent, 400);
+        }
+      };
+      fallbackAudio.play().catch(() => {
+        if (isPlayingTTS && session === playSessionId) {
+          currentIndex = (currentIndex + 1) % filteredArticles.length;
+          setTimeout(speakCurrent, 500);
+        }
+      });
+    };
+
+    playNextChunk();
+  }
+
+  function stopAllSpeech() {
+    playSessionId++;
+    synth.cancel();
+    fallbackAudio.pause();
+    fallbackAudio.src = "";
   }
 
   function togglePlay() {
     stopRadio();
     if (isPlayingTTS) {
-      synth.cancel();
+      stopAllSpeech();
       isPlayingTTS = false;
       updateDockUI();
       renderFeed();
@@ -332,43 +477,59 @@
     speakCurrent();
   }
 
-  function speakCurrent() {
+  async function speakCurrent() {
     if (!filteredArticles.length) return;
     if (currentIndex >= filteredArticles.length) currentIndex = 0;
 
-    synth.cancel();
+    stopAllSpeech();
+    const session = playSessionId;
+
     const art = filteredArticles[currentIndex];
     const lang = document.getElementById("langSelect").value;
     const rate = parseFloat(document.getElementById("rateSelect").value);
+    const meta = LANG_META[lang] || { label: lang };
 
-    const textToRead = `${art.channelName}. ${art.title}. ${art.desc}`;
-    const utter = new SpeechSynthesisUtterance(textToRead);
-    utter.lang = lang;
-    utter.rate = rate;
+    document.getElementById("playPauseBtn").textContent = "⏸ Pause Audio";
+    document.getElementById("nowPlaying").textContent = `🌐 Translating to ${meta.label}...`;
 
-    const voices = synth.getVoices();
-    const match = voices.find(v => v.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));
-    if (match) utter.voice = match;
+    // 1. Translate headline + summary into the chosen local language
+    const localized = await getLocalizedArticle(art, lang);
+    if (!isPlayingTTS || session !== playSessionId) return;
 
-    utter.onend = () => {
-      if (isPlayingTTS) {
-        currentIndex = (currentIndex + 1) % filteredArticles.length;
-        speakCurrent();
-      }
-    };
-
-    utter.onerror = () => {
-      if (isPlayingTTS) {
-        currentIndex = (currentIndex + 1) % filteredArticles.length;
-        setTimeout(speakCurrent, 400);
-      }
-    };
-
-    updateDockUI();
     renderFeed();
     scrollToCurrent();
-    updateMediaSession(art);
-    synth.speak(utter);
+    updateDockUI(localized);
+    updateMediaSession(art, localized);
+
+    const textToRead = `${art.channelName}. ${localized.title}. ${localized.desc}`;
+    const nativeVoice = findNativeVoice(lang);
+
+    // 2. Use native OS voice if installed; otherwise use Cloud Native Audio Fallback
+    if (nativeVoice) {
+      const utter = new SpeechSynthesisUtterance(textToRead);
+      utter.voice = nativeVoice;
+      utter.lang = nativeVoice.lang;
+      utter.rate = rate;
+
+      utter.onend = () => {
+        if (isPlayingTTS && session === playSessionId) {
+          currentIndex = (currentIndex + 1) % filteredArticles.length;
+          speakCurrent();
+        }
+      };
+
+      utter.onerror = (e) => {
+        if (e.error === "interrupted" || e.error === "canceled") return;
+        if (isPlayingTTS && session === playSessionId) {
+          // Fallback to cloud native TTS if OS engine fails
+          speakViaCloudFallback(textToRead, lang, rate, session);
+        }
+      };
+
+      synth.speak(utter);
+    } else {
+      speakViaCloudFallback(textToRead, lang, rate, session);
+    }
   }
 
   function nextArticle() {
@@ -384,6 +545,7 @@
   }
 
   function changeLanguage() {
+    renderFeed();
     if (isPlayingTTS) speakCurrent();
   }
 
@@ -393,7 +555,7 @@
 
   function toggleRadio(index) {
     if (isPlayingTTS) {
-      synth.cancel();
+      stopAllSpeech();
       isPlayingTTS = false;
     }
     if (activeRadioIndex === index) {
@@ -416,12 +578,14 @@
     renderRadios();
   }
 
-  function updateDockUI() {
+  function updateDockUI(localized) {
     const btn = document.getElementById("playPauseBtn");
     const np = document.getElementById("nowPlaying");
-    if (isPlayingTTS && filteredArticles[currentIndex]) {
+    const art = filteredArticles[currentIndex];
+    if (isPlayingTTS && art) {
+      const title = localized ? localized.title : art.title;
       btn.textContent = "⏸ Pause Audio";
-      np.textContent = `🔊 [${currentIndex + 1}/${filteredArticles.length}] ${filteredArticles[currentIndex].channelName}: ${filteredArticles[currentIndex].title}`;
+      np.textContent = `🔊 [${currentIndex + 1}/${filteredArticles.length}] ${art.channelName}: ${title}`;
     } else {
       btn.textContent = "▶ Play Nonstop";
       np.textContent = "Paused — Tap Play Nonstop for continuous world briefing";
@@ -433,10 +597,10 @@
     if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
-  function updateMediaSession(art) {
+  function updateMediaSession(art, localized) {
     if ("mediaSession" in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: art.title,
+        title: localized ? localized.title : art.title,
         artist: `${art.channelName} • APEX News`,
         album: "Live World Audio News",
         artwork: [
@@ -445,7 +609,7 @@
         ]
       });
       navigator.mediaSession.setActionHandler("play", () => { isPlayingTTS = true; speakCurrent(); });
-      navigator.mediaSession.setActionHandler("pause", () => { isPlayingTTS = false; synth.cancel(); updateDockUI(); });
+      navigator.mediaSession.setActionHandler("pause", () => { isPlayingTTS = false; stopAllSpeech(); updateDockUI(); });
       navigator.mediaSession.setActionHandler("previoustrack", prevArticle);
       navigator.mediaSession.setActionHandler("nexttrack", nextArticle);
     }
@@ -484,7 +648,6 @@
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
-  window.speechSynthesis.onvoiceschanged = () => {};
   init();
 </script>
 </body>
