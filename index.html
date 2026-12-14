@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="description" content="APEX News — Real-time live world audio news in multiple languages for driving, biking, hiking, and daily commuting." />
+  <title>APEX News — Live World Audio</title>
+
+  <!-- PWA Manifest & Icons -->
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-512.png" />
+
+  <style>
+    :root {
+      --bg: #070b14;
+      --card: #101726;
+      --card-active: #162238;
+      --cyan: #00e5ff;
+      --gold: #ffb300;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --danger: #ff3b5c;
+      --border: rgba(255, 255, 255, 0.08);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 165px; -webkit-tap-highlight-color: transparent; }
+
+    /* Header */
+    header {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(7, 11, 20, 0.92); backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border); padding: 14px 16px;
+    }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .logo-badge {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--cyan), #0066ff);
+      display: grid; place-items: center; font-weight: 900; color: #050811; font-size: 18px;
+    }
+    .brand h1 { font-size: 17px; font-weight: 800; letter-spacing: 0.4px; }
+    .brand span { font-size: 11px; color: var(--cyan); display: block; font-weight: 600; }
+
+    .controls-row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+    select, .pill-btn {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; outline: none;
+    }
+    select { flex: 1; min-width: 130px; }
+    .pill-btn.active { border-color: var(--cyan); color: var(--cyan); background: rgba(0, 229, 255, 0.1); }
+
+    /* Live 24/7 Radio Strip */
+    .live-strip { padding: 12px 16px 4px; }
+    .section-label {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 1.1px;
+      color: var(--gold); font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); animation: pulse 1.4s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    .radio-scroll { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
+    .radio-scroll::-webkit-scrollbar { display: none; }
+    .radio-chip {
+      flex: 0 0 auto; background: var(--card); border: 1px solid var(--border);
+      color: var(--text); padding: 9px 14px; border-radius: 20px; font-size: 13px; font-weight: 600;
+      cursor: pointer; display: flex; align-items: center; gap: 6px;
+    }
+    .radio-chip.playing { background: linear-gradient(135deg, #005577, #0a2540); border-color: var(--cyan); color: var(--cyan); }
+
+    /* Channel Tabs */
+    .channels-scroll { display: flex; gap: 8px; overflow-x: auto; padding: 8px 16px 12px; scrollbar-width: none; }
+    .channels-scroll::-webkit-scrollbar { display: none; }
+    .ch-btn {
+      flex: 0 0 auto; background: var(--card); border: 1px solid var(--border);
+      color: var(--muted); padding: 7px 13px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .ch-btn.active { background: var(--cyan); color: #050811; border-color: var(--cyan); }
+
+    /* News Feed */
+    .feed { padding: 4px 16px; display: flex; flex-direction: column; gap: 12px; }
+    .news-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 15px; transition: 0.2s; cursor: pointer;
+    }
+    .news-card.speaking {
+      background: var(--card-active); border-color: var(--cyan);
+      box-shadow: 0 0 20px rgba(0, 229, 255, 0.14);
+    }
+    .card-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--cyan); font-weight: 700; margin-bottom: 6px; }
+    .card-meta .time { color: var(--muted); font-weight: 500; }
+    .card-title { font-size: 16px; font-weight: 700; line-height: 1.38; margin-bottom: 8px; }
+    .card-desc { font-size: 13px; color: var(--muted); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .card-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+    .listen-tag { font-size: 12px; font-weight: 700; color: var(--gold); }
+    .ext-link { font-size: 12px; color: var(--cyan); text-decoration: none; font-weight: 600; }
+
+    /* Cockpit Audio Dock (Hands-Free Driving/Hiking Controls) */
+    .dock {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 100;
+      background: rgba(11, 17, 30, 0.97); backdrop-filter: blur(16px);
+      border-top: 1px solid rgba(0, 229, 255, 0.25); padding: 12px 16px 18px;
+    }
+    .now-playing {
+      font-size: 12px; color: var(--cyan); font-weight: 700;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 10px;
+    }
+    .dock-buttons { display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 10px; align-items: center; }
+    .dock-btn {
+      height: 52px; border-radius: 14px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 15px; font-weight: 800; cursor: pointer;
+    }
+    .dock-btn.play-main {
+      background: linear-gradient(135deg, var(--cyan), #0088ff); color: #050811; border: none; font-size: 16px;
+    }
+    .status-msg { text-align: center; padding: 40px 20px; color: var(--muted); font-size: 14px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="top-bar">
+    <div class="brand">
+      <div class="logo-badge">A</div>
+      <div>
+        <h1>APEX NEWS</h1>
+        <span>LIVE WORLD AUDIO</span>
+      </div>
+    </div>
+    <button id="wakeBtn" class="pill-btn active" onclick="toggleWakeLock()">🚗 Drive Lock: ON</button>
+  </div>
+
+  <div class="controls-row">
+    <select id="langSelect" onchange="changeLanguage()">
+      <option value="en-US">🇺🇸 English (US/Global)</option>
+      <option value="en-GB">🇬🇧 English (UK/BBC)</option>
+      <option value="vi-VN">🇻🇳 Tiếng Việt (Vietnam)</option>
+      <option value="zh-CN">🇨🇳 中文 (Chinese)</option>
+      <option value="ja-JP">🇯🇵 日本語 (Japanese)</option>
+      <option value="fr-FR">🇫🇷 Français (France)</option>
+      <option value="ar-SA">🇸🇦 العربية (Arabic)</option>
+      <option value="es-ES">🇪🇸 Español (Spanish)</option>
+      <option value="ko-KR">🇰🇷 한국어 (Korean)</option>
+      <option value="de-DE">🇩🇪 Deutsch (German)</option>
+    </select>
+
+    <select id="rateSelect" onchange="updateRate()">
+      <option value="0.9">0.9x Calm</option>
+      <option value="1.0" selected>1.0x Normal</option>
+      <option value="1.2">1.2x Brisk</option>
+      <option value="1.4">1.4x Fast</option>
+    </select>
+
+    <button class="pill-btn" onclick="loadAllFeeds()">↻ Live</button>
+  </div>
+</header>
+
+<div class="live-strip">
+  <div class="section-label"><span class="dot"></span> 24/7 LIVE AUDIO BROADCASTS</div>
+  <div class="radio-scroll" id="radioList"></div>
+</div>
+
+<div class="channels-scroll" id="channelTabs"></div>
+
+<main class="feed" id="newsFeed">
+  <div class="status-msg">Connecting to global newsrooms in real time...</div>
+</main>
+
+<audio id="liveAudioPlayer" preload="none"></audio>
+
+<div class="dock">
+  <div class="now-playing" id="nowPlaying">Ready — Tap Play Nonstop for hands-free world briefing</div>
+  <div class="dock-buttons">
+    <button class="dock-btn" onclick="prevArticle()">⏮ Prev</button>
+    <button class="dock-btn play-main" id="playPauseBtn" onclick="togglePlay()">▶ Play Nonstop</button>
+    <button class="dock-btn" onclick="nextArticle()">Next ⏭</button>
+  </div>
+</div>
+
+<script>
+  // Register PWA Service Worker
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(err => console.warn("SW error:", err));
+    });
+  }
+
+  // 1. Live 24/7 Direct Audio Streams
+  const LIVE_RADIOS = [
+    { name: "BBC World Service", url: "https://stream.live.vc.bbcmedia.co.uk/bbc_world_service" },
+    { name: "NPR 24/7 News", url: "https://npr-ice.streamguys1.com/live.mp3" },
+    { name: "RFI Monde (FR)", url: "https://rfimonde64k.ice.infomaniak.ch/rfimonde-64.mp3" },
+    { name: "VOA Global News", url: "https://voa-28.akacast.akamaistream.net/7/54/322040/v1/ibb.akacast.akamaistream.net/voa-28" }
+  ];
+
+  // 2. Global & Regional Newsroom RSS Feeds
+  const CHANNELS = [
+    { id: "ALL", name: "🌐 All World", rss: null },
+    { id: "BBC", name: "BBC News", rss: "https://feeds.bbci.co.uk/news/world/rss.xml" },
+    { id: "CNN", name: "CNN World", rss: "http://rss.cnn.com/rss/edition_world.rss" },
+    { id: "AJ", name: "Al Jazeera", rss: "https://www.aljazeera.com/xml/rss/all.xml" },
+    { id: "CNA", name: "CNA Asia", rss: "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511" },
+    { id: "REUTERS", name: "Reuters", rss: "https://news.google.com/rss/search?q=site:reuters.com&hl=en-US&gl=US&ceid=US:en" },
+    { id: "FOX", name: "Fox News", rss: "https://moxie.foxnews.com/google-publisher/world.xml" },
+    { id: "FRANCE24", name: "France 24", rss: "https://www.france24.com/en/rss" },
+    { id: "NHK", name: "NHK Japan", rss: "https://www3.nhk.or.jp/rss/news/cat0.xml" },
+    { id: "VN", name: "Vietnam News", rss: "https://e.vnexpress.net/rss/news.rss" },
+    { id: "SAHARA", name: "Sahara Reporters", rss: "https://saharareporters.com/rss.xml" },
+    { id: "CCTV", name: "CCTV / CGTN", rss: "https://www.cgtn.com/subscribe/rss/section/world.xml" },
+    { id: "GNEWS", name: "Google News", rss: "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en" }
+  ];
+
+  let allArticles = [];
+  let filteredArticles = [];
+  let activeChannel = "ALL";
+  let currentIndex = 0;
+  let isPlayingTTS = false;
+  let activeRadioIndex = -1;
+  let wakeLock = null;
+
+  const synth = window.speechSynthesis;
+  const radioAudio = document.getElementById("liveAudioPlayer");
+
+  function init() {
+    renderRadios();
+    renderChannelTabs();
+    requestWakeLock();
+    loadAllFeeds();
+    setInterval(loadAllFeeds, 300000);
+  }
+
+  function renderRadios() {
+    const el = document.getElementById("radioList");
+    el.innerHTML = LIVE_RADIOS.map((r, i) => `
+      <button class="radio-chip ${activeRadioIndex === i ? 'playing' : ''}" onclick="toggleRadio(${i})">
+        ${activeRadioIndex === i ? '⏹' : '📻'} ${r.name}
+      </button>
+    `).join("");
+  }
+
+  function renderChannelTabs() {
+    const el = document.getElementById("channelTabs");
+    el.innerHTML = CHANNELS.map(c => `
+      <button class="ch-btn ${activeChannel === c.id ? 'active' : ''}" onclick="selectChannel('${c.id}')">
+        ${c.name}
+      </button>
+    `).join("");
+  }
+
+  async function loadAllFeeds() {
+    const feedSources = CHANNELS.filter(c => c.rss);
+    const promises = feedSources.map(async (ch) => {
+      try {
+        const api = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(ch.rss)}`;
+        const res = await fetch(api);
+        const data = await res.json();
+        if (data.status === "ok" && data.items) {
+          return data.items.slice(0, 6).map(item => ({
+            channelId: ch.id,
+            channelName: ch.name,
+            title: stripHtml(item.title),
+            desc: stripHtml(item.description || item.content || ""),
+            link: item.link,
+            pubDate: new Date(item.pubDate).getTime() || Date.now(),
+            timeStr: formatTime(item.pubDate)
+          }));
+        }
+      } catch (e) { console.warn("Feed skipped:", ch.name); }
+      return [];
+    });
+
+    const results = await Promise.all(promises);
+    allArticles = results.flat().sort((a, b) => b.pubDate - a.pubDate);
+    applyFilter();
+  }
+
+  function selectChannel(id) {
+    activeChannel = id;
+    currentIndex = 0;
+    renderChannelTabs();
+    applyFilter();
+    if (isPlayingTTS) speakCurrent();
+  }
+
+  function applyFilter() {
+    filteredArticles = activeChannel === "ALL"
+      ? allArticles
+      : allArticles.filter(a => a.channelId === activeChannel);
+    renderFeed();
+  }
+
+  function renderFeed() {
+    const container = document.getElementById("newsFeed");
+    if (!filteredArticles.length) {
+      container.innerHTML = `<div class="status-msg">No stories loaded yet. Check connection or tap ↻ Live.</div>`;
+      return;
+    }
+    container.innerHTML = filteredArticles.map((art, idx) => `
+      <article class="news-card ${isPlayingTTS && idx === currentIndex ? 'speaking' : ''}" id="card-${idx}" onclick="playAt(${idx})">
+        <div class="card-meta">
+          <span>${art.channelName}</span>
+          <span class="time">${art.timeStr}</span>
+        </div>
+        <div class="card-title">${art.title}</div>
+        <div class="card-desc">${art.desc}</div>
+        <div class="card-actions">
+          <span class="listen-tag">${isPlayingTTS && idx === currentIndex ? '🔊 Reading Now...' : '▶ Tap to Listen'}</span>
+          <a class="ext-link" href="${art.link}" target="_blank" onclick="event.stopPropagation()">Full Story ↗</a>
+        </div>
+      </article>
+    `).join("");
+  }
+
+  function togglePlay() {
+    stopRadio();
+    if (isPlayingTTS) {
+      synth.cancel();
+      isPlayingTTS = false;
+      updateDockUI();
+      renderFeed();
+    } else {
+      isPlayingTTS = true;
+      speakCurrent();
+    }
+  }
+
+  function playAt(index) {
+    stopRadio();
+    currentIndex = index;
+    isPlayingTTS = true;
+    speakCurrent();
+  }
+
+  function speakCurrent() {
+    if (!filteredArticles.length) return;
+    if (currentIndex >= filteredArticles.length) currentIndex = 0;
+
+    synth.cancel();
+    const art = filteredArticles[currentIndex];
+    const lang = document.getElementById("langSelect").value;
+    const rate = parseFloat(document.getElementById("rateSelect").value);
+
+    const textToRead = `${art.channelName}. ${art.title}. ${art.desc}`;
+    const utter = new SpeechSynthesisUtterance(textToRead);
+    utter.lang = lang;
+    utter.rate = rate;
+
+    const voices = synth.getVoices();
+    const match = voices.find(v => v.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));
+    if (match) utter.voice = match;
+
+    utter.onend = () => {
+      if (isPlayingTTS) {
+        currentIndex = (currentIndex + 1) % filteredArticles.length;
+        speakCurrent();
+      }
+    };
+
+    utter.onerror = () => {
+      if (isPlayingTTS) {
+        currentIndex = (currentIndex + 1) % filteredArticles.length;
+        setTimeout(speakCurrent, 400);
+      }
+    };
+
+    updateDockUI();
+    renderFeed();
+    scrollToCurrent();
+    updateMediaSession(art);
+    synth.speak(utter);
+  }
+
+  function nextArticle() {
+    if (!filteredArticles.length) return;
+    currentIndex = (currentIndex + 1) % filteredArticles.length;
+    if (isPlayingTTS) speakCurrent(); else renderFeed();
+  }
+
+  function prevArticle() {
+    if (!filteredArticles.length) return;
+    currentIndex = (currentIndex - 1 + filteredArticles.length) % filteredArticles.length;
+    if (isPlayingTTS) speakCurrent(); else renderFeed();
+  }
+
+  function changeLanguage() {
+    if (isPlayingTTS) speakCurrent();
+  }
+
+  function updateRate() {
+    if (isPlayingTTS) speakCurrent();
+  }
+
+  function toggleRadio(index) {
+    if (isPlayingTTS) {
+      synth.cancel();
+      isPlayingTTS = false;
+    }
+    if (activeRadioIndex === index) {
+      stopRadio();
+    } else {
+      activeRadioIndex = index;
+      radioAudio.src = LIVE_RADIOS[index].url;
+      radioAudio.play().catch(() => alert("Tap again to start live stream."));
+      document.getElementById("nowPlaying").textContent = `📻 LIVE STREAM: ${LIVE_RADIOS[index].name}`;
+      document.getElementById("playPauseBtn").textContent = "⏸ Pause";
+    }
+    renderRadios();
+    renderFeed();
+  }
+
+  function stopRadio() {
+    radioAudio.pause();
+    radioAudio.src = "";
+    activeRadioIndex = -1;
+    renderRadios();
+  }
+
+  function updateDockUI() {
+    const btn = document.getElementById("playPauseBtn");
+    const np = document.getElementById("nowPlaying");
+    if (isPlayingTTS && filteredArticles[currentIndex]) {
+      btn.textContent = "⏸ Pause Audio";
+      np.textContent = `🔊 [${currentIndex + 1}/${filteredArticles.length}] ${filteredArticles[currentIndex].channelName}: ${filteredArticles[currentIndex].title}`;
+    } else {
+      btn.textContent = "▶ Play Nonstop";
+      np.textContent = "Paused — Tap Play Nonstop for continuous world briefing";
+    }
+  }
+
+  function scrollToCurrent() {
+    const card = document.getElementById(`card-${currentIndex}`);
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  function updateMediaSession(art) {
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: art.title,
+        artist: `${art.channelName} • APEX News`,
+        album: "Live World Audio News",
+        artwork: [
+          { src: "./icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "./icon-512.png", sizes: "512x512", type: "image/png" }
+        ]
+      });
+      navigator.mediaSession.setActionHandler("play", () => { isPlayingTTS = true; speakCurrent(); });
+      navigator.mediaSession.setActionHandler("pause", () => { isPlayingTTS = false; synth.cancel(); updateDockUI(); });
+      navigator.mediaSession.setActionHandler("previoustrack", prevArticle);
+      navigator.mediaSession.setActionHandler("nexttrack", nextArticle);
+    }
+  }
+
+  async function requestWakeLock() {
+    try {
+      if ("wakeLock" in navigator) {
+        wakeLock = await navigator.wakeLock.request("screen");
+        document.getElementById("wakeBtn").textContent = "🚗 Drive Lock: ON";
+        document.getElementById("wakeBtn").classList.add("active");
+      }
+    } catch (e) {}
+  }
+
+  function toggleWakeLock() {
+    if (wakeLock) {
+      wakeLock.release();
+      wakeLock = null;
+      document.getElementById("wakeBtn").textContent = "🚗 Drive Lock: OFF";
+      document.getElementById("wakeBtn").classList.remove("active");
+    } else {
+      requestWakeLock();
+    }
+  }
+
+  function stripHtml(html) {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = html;
+    return (tmp.textContent || tmp.innerText || "").replace(/\s+/g, " ").trim();
+  }
+
+  function formatTime(dateStr) {
+    const d = new Date(dateStr);
+    if (isNaN(d)) return "Live";
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+
+  window.speechSynthesis.onvoiceschanged = () => {};
+  init();
+</script>
+</body>
+</html>
