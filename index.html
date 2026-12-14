@@ -201,6 +201,7 @@
     { id: "BBC", name: "BBC News", rss: "https://feeds.bbci.co.uk/news/world/rss.xml", srcLang: "en" },
     { id: "CNN", name: "CNN World", rss: "http://rss.cnn.com/rss/edition_world.rss", srcLang: "en" },
     { id: "AJ", name: "Al Jazeera", rss: "https://www.aljazeera.com/xml/rss/all.xml", srcLang: "en" },
+    { id: "AJ_AR", name: "الجزيرة (AR)", rss: "https://www.aljazeera.net/xml/rss.xml", srcLang: "ar" },
     { id: "CNA", name: "CNA Asia", rss: "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511", srcLang: "en" },
     { id: "REUTERS", name: "Reuters", rss: "https://news.google.com/rss/search?q=site:reuters.com&hl=en-US&gl=US&ceid=US:en", srcLang: "en" },
     { id: "FOX", name: "Fox News", rss: "https://moxie.foxnews.com/google-publisher/world.xml", srcLang: "en" },
@@ -221,7 +222,7 @@
     "zh-CN": { tl: "zh-CN", ttsCodes: ["zh-CN", "zh"], label: "中文" },
     "ja-JP": { tl: "ja", ttsCodes: ["ja-JP", "ja"], label: "日本語" },
     "fr-FR": { tl: "fr", ttsCodes: ["fr-FR", "fr"], label: "Français" },
-    "ar-SA": { tl: "ar", ttsCodes: ["ar", "ar-SA"], label: "العربية" },
+    "ar-SA": { tl: "ar", ttsCodes: ["ar-SA", "ar-EG", "ar"], label: "العربية" },
     "es-ES": { tl: "es", ttsCodes: ["es-ES", "es"], label: "Español" },
     "ko-KR": { tl: "ko", ttsCodes: ["ko-KR", "ko"], label: "한국어" },
     "de-DE": { tl: "de", ttsCodes: ["de-DE", "de"], label: "Deutsch" }
@@ -236,6 +237,7 @@
   let wakeLock = null;
   let availableVoices = [];
   let playSessionId = 0;
+  let fallbackTimer = null;
 
   const translationCache = new Map();
   const synth = window.speechSynthesis;
@@ -401,14 +403,13 @@
     return voice || null;
   }
 
-  // Prepare clean spoken text per language (especially RTL Arabic)
   function buildSpokenText(channelName, title, desc, targetLang) {
     const base = (targetLang || "en-US").split("-")[0].toLowerCase();
     if (base === "ar") {
-      // Strip Latin/ASCII letters & digits so Arabic RTL voices don't stall on English channel codes
+      // Keep pure Arabic letters & Arabic punctuation so RTL engines speak cleanly
       const cleanTitle = title.replace(/[A-Za-z0-9|•/\\]+/g, " ").replace(/\s+/g, " ").trim();
       const cleanDesc = desc.replace(/[A-Za-z0-9|•/\\]+/g, " ").replace(/\s+/g, " ").trim();
-      const parts = ["أخبار إيبكس العالمية", cleanTitle, cleanDesc].filter(Boolean);
+      const parts = ["أخبار إيبكس", cleanTitle, cleanDesc].filter(Boolean);
       return parts.join("، ") + "۔";
     }
     if (base === "zh") {
@@ -417,8 +418,7 @@
     return `${channelName}. ${title}. ${desc}`;
   }
 
-  // Split text cleanly into chunks safe for Western, CJK, and Arabic RTL text
-  function splitTextForAudio(text, maxLen = 130) {
+  function splitTextForAudio(text, maxLen = 120) {
     const clean = text.replace(/\s+/g, " ").trim();
     if (!clean) return [];
     const chars = Array.from(clean);
@@ -428,7 +428,7 @@
     for (const ch of chars) {
       buf += ch;
       const isBreakChar = /[。！？；.!?\n،؛؟]/.test(ch);
-      if ((isBreakChar && buf.length >= 20) || buf.length >= maxLen) {
+      if ((isBreakChar && buf.length >= 18) || buf.length >= maxLen) {
         const trimmed = buf.trim();
         if (trimmed) chunks.push(trimmed);
         buf = "";
@@ -438,9 +438,19 @@
     return chunks;
   }
 
+  function getFallbackAudioUrls(chunkText, tlCode) {
+    const q = encodeURIComponent(chunkText);
+    const langShort = tlCode.split("-")[0];
+    return [
+      `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tlCode)}&q=${q}`,
+      `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(langShort)}&q=${q}`,
+      `https://code.responsivevoice.org/getvoice.php?t=${q}&tl=${encodeURIComponent(langShort)}`
+    ];
+  }
+
   function speakViaCloudFallback(text, targetLang, rate, session) {
-    const meta = LANG_META[targetLang] || { ttsCodes: ["en-US", "en"] };
-    const chunks = splitTextForAudio(text, 130);
+    const meta = LANG_META[targetLang] || { ttsCodes: ["en-US", "en"], label: targetLang };
+    const chunks = splitTextForAudio(text, 120);
     if (!chunks.length) {
       if (isPlayingTTS && session === playSessionId) {
         currentIndex = (currentIndex + 1) % filteredArticles.length;
@@ -450,50 +460,69 @@
     }
 
     let chunkIdx = 0;
-    const playNextChunk = (codeIdx = 0) => {
+
+    const advanceToNextStory = () => {
       if (!isPlayingTTS || session !== playSessionId) return;
-      if (chunkIdx >= chunks.length) {
-        currentIndex = (currentIndex + 1) % filteredArticles.length;
-        speakCurrent();
+      currentIndex = (currentIndex + 1) % filteredArticles.length;
+      speakCurrent();
+    };
+
+    const playChunkWithUrls = (urls, urlIdx) => {
+      if (!isPlayingTTS || session !== playSessionId) return;
+      if (urlIdx >= urls.length) {
+        // Move to next chunk or next article so audio never stalls
+        chunkIdx++;
+        if (chunkIdx < chunks.length) {
+          startChunk(chunkIdx);
+        } else {
+          advanceToNextStory();
+        }
         return;
       }
 
-      const tlCode = meta.ttsCodes[codeIdx] || meta.ttsCodes[0];
-      const q = encodeURIComponent(chunks[chunkIdx]);
-      fallbackAudio.src = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tlCode)}&q=${q}`;
+      clearTimeout(fallbackTimer);
+      fallbackAudio.src = urls[urlIdx];
       fallbackAudio.playbackRate = rate;
 
+      // Safety guard if stream hangs
+      fallbackTimer = setTimeout(() => {
+        playChunkWithUrls(urls, urlIdx + 1);
+      }, 12000);
+
       fallbackAudio.onended = () => {
+        clearTimeout(fallbackTimer);
         chunkIdx++;
-        playNextChunk(0);
+        if (chunkIdx < chunks.length) {
+          startChunk(chunkIdx);
+        } else {
+          advanceToNextStory();
+        }
       };
 
       fallbackAudio.onerror = () => {
-        if (!isPlayingTTS || session !== playSessionId) return;
-        if (codeIdx + 1 < meta.ttsCodes.length) {
-          playNextChunk(codeIdx + 1);
-        } else {
-          chunkIdx++;
-          playNextChunk(0);
-        }
+        clearTimeout(fallbackTimer);
+        playChunkWithUrls(urls, urlIdx + 1);
       };
 
       fallbackAudio.play().catch(() => {
-        if (!isPlayingTTS || session !== playSessionId) return;
-        if (codeIdx + 1 < meta.ttsCodes.length) {
-          playNextChunk(codeIdx + 1);
-        } else {
-          chunkIdx++;
-          playNextChunk(0);
-        }
+        clearTimeout(fallbackTimer);
+        playChunkWithUrls(urls, urlIdx + 1);
       });
     };
 
-    playNextChunk(0);
+    const startChunk = (idx) => {
+      if (!isPlayingTTS || session !== playSessionId) return;
+      const primaryCode = meta.ttsCodes[0] || "ar-SA";
+      const urls = getFallbackAudioUrls(chunks[idx], primaryCode);
+      playChunkWithUrls(urls, 0);
+    };
+
+    startChunk(0);
   }
 
   function stopAllSpeech() {
     playSessionId++;
+    clearTimeout(fallbackTimer);
     synth.cancel();
     fallbackAudio.pause();
     fallbackAudio.removeAttribute("src");
