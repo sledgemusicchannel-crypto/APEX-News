@@ -1,5 +1,5 @@
 {
-  "id": "/apex-news/",
+  "id": "/APEX-News/",
   "name": "APEX News — Live World Audio",
   "short_name": "APEX News",
   "description": "Real-time live world news radio and multi-language continuous audio briefings for driving, biking, hiking, and commuting.",
@@ -37,7 +37,13 @@
       "name": "Play Live World Briefing",
       "short_name": "Listen Live",
       "url": "./index.html",
-      "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }
