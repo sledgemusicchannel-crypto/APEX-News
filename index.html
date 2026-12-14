@@ -221,7 +221,7 @@
     "zh-CN": { tl: "zh-CN", ttsCodes: ["zh-CN", "zh"], label: "中文" },
     "ja-JP": { tl: "ja", ttsCodes: ["ja-JP", "ja"], label: "日本語" },
     "fr-FR": { tl: "fr", ttsCodes: ["fr-FR", "fr"], label: "Français" },
-    "ar-SA": { tl: "ar", ttsCodes: ["ar-SA", "ar"], label: "العربية" },
+    "ar-SA": { tl: "ar", ttsCodes: ["ar", "ar-SA"], label: "العربية" },
     "es-ES": { tl: "es", ttsCodes: ["es-ES", "es"], label: "Español" },
     "ko-KR": { tl: "ko", ttsCodes: ["ko-KR", "ko"], label: "한국어" },
     "de-DE": { tl: "de", ttsCodes: ["de-DE", "de"], label: "Deutsch" }
@@ -386,9 +386,9 @@
     const full = targetLang.toLowerCase();
     const base = full.split("-")[0];
 
-    // 1. Exact locale match (e.g., zh-CN, vi-VN)
+    // 1. Exact locale match
     let voice = availableVoices.find(v => v.lang.toLowerCase().replace("_", "-") === full);
-    // 2. Base language or Chinese variant match (zh-CN, zh-TW, zh-HK, cmn, yue)
+    // 2. Base language or Chinese/Arabic variant match
     if (!voice) {
       voice = availableVoices.find(v => {
         const l = v.lang.toLowerCase().replace("_", "-");
@@ -401,18 +401,34 @@
     return voice || null;
   }
 
-  // Split text cleanly into chunks safe for both spaced and CJK (Chinese/Japanese) languages
-  function splitTextForAudio(text, maxLen = 140) {
+  // Prepare clean spoken text per language (especially RTL Arabic)
+  function buildSpokenText(channelName, title, desc, targetLang) {
+    const base = (targetLang || "en-US").split("-")[0].toLowerCase();
+    if (base === "ar") {
+      // Strip Latin/ASCII letters & digits so Arabic RTL voices don't stall on English channel codes
+      const cleanTitle = title.replace(/[A-Za-z0-9|•/\\]+/g, " ").replace(/\s+/g, " ").trim();
+      const cleanDesc = desc.replace(/[A-Za-z0-9|•/\\]+/g, " ").replace(/\s+/g, " ").trim();
+      const parts = ["أخبار إيبكس العالمية", cleanTitle, cleanDesc].filter(Boolean);
+      return parts.join("، ") + "۔";
+    }
+    if (base === "zh") {
+      return `${channelName}。${title}。${desc}`;
+    }
+    return `${channelName}. ${title}. ${desc}`;
+  }
+
+  // Split text cleanly into chunks safe for Western, CJK, and Arabic RTL text
+  function splitTextForAudio(text, maxLen = 130) {
     const clean = text.replace(/\s+/g, " ").trim();
     if (!clean) return [];
-    const chars = Array.from(clean); // Safe for Unicode/CJK/emoji
+    const chars = Array.from(clean);
     const chunks = [];
     let buf = "";
 
     for (const ch of chars) {
       buf += ch;
-      const isBreakChar = /[。！？；.!?\n]/.test(ch);
-      if ((isBreakChar && buf.length >= 25) || buf.length >= maxLen) {
+      const isBreakChar = /[。！？；.!?\n،؛؟]/.test(ch);
+      if ((isBreakChar && buf.length >= 20) || buf.length >= maxLen) {
         const trimmed = buf.trim();
         if (trimmed) chunks.push(trimmed);
         buf = "";
@@ -424,7 +440,7 @@
 
   function speakViaCloudFallback(text, targetLang, rate, session) {
     const meta = LANG_META[targetLang] || { ttsCodes: ["en-US", "en"] };
-    const chunks = splitTextForAudio(text, 140);
+    const chunks = splitTextForAudio(text, 130);
     if (!chunks.length) {
       if (isPlayingTTS && session === playSessionId) {
         currentIndex = (currentIndex + 1) % filteredArticles.length;
@@ -454,7 +470,6 @@
 
       fallbackAudio.onerror = () => {
         if (!isPlayingTTS || session !== playSessionId) return;
-        // Try alternate language code (e.g., "zh" if "zh-CN" failed) before skipping chunk
         if (codeIdx + 1 < meta.ttsCodes.length) {
           playNextChunk(codeIdx + 1);
         } else {
@@ -528,7 +543,7 @@
     updateDockUI(localized);
     updateMediaSession(art, localized);
 
-    const textToRead = `${art.channelName}。${localized.title}。${localized.desc}`;
+    const textToRead = buildSpokenText(art.channelName, localized.title, localized.desc, lang);
     const nativeVoice = findNativeVoice(lang);
 
     if (nativeVoice) {
