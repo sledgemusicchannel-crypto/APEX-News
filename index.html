@@ -133,13 +133,11 @@
 
   <div class="controls-row">
     <select id="langSelect" onchange="changeLanguage()">
-      <option value="en-US">🇺🇸 English (US/Global)</option>
-      <option value="en-GB">🇬🇧 English (UK/BBC)</option>
+      <option value="en-US">🇺🇸 English</option>
       <option value="vi-VN">🇻🇳 Tiếng Việt (Vietnam)</option>
       <option value="zh-CN">🇨🇳 中文 (Chinese)</option>
       <option value="ja-JP">🇯🇵 日本語 (Japanese)</option>
       <option value="fr-FR">🇫🇷 Français (France)</option>
-      <option value="ar-SA">🇸🇦 العربية (Arabic)</option>
       <option value="es-ES">🇪🇸 Español (Spanish)</option>
       <option value="ko-KR">🇰🇷 한국어 (Korean)</option>
       <option value="de-DE">🇩🇪 Deutsch (German)</option>
@@ -201,7 +199,6 @@
     { id: "BBC", name: "BBC News", rss: "https://feeds.bbci.co.uk/news/world/rss.xml", srcLang: "en" },
     { id: "CNN", name: "CNN World", rss: "http://rss.cnn.com/rss/edition_world.rss", srcLang: "en" },
     { id: "AJ", name: "Al Jazeera", rss: "https://www.aljazeera.com/xml/rss/all.xml", srcLang: "en" },
-    { id: "AJ_AR", name: "الجزيرة (AR)", rss: "https://www.aljazeera.net/xml/rss.xml", srcLang: "ar" },
     { id: "CNA", name: "CNA Asia", rss: "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511", srcLang: "en" },
     { id: "REUTERS", name: "Reuters", rss: "https://news.google.com/rss/search?q=site:reuters.com&hl=en-US&gl=US&ceid=US:en", srcLang: "en" },
     { id: "FOX", name: "Fox News", rss: "https://moxie.foxnews.com/google-publisher/world.xml", srcLang: "en" },
@@ -217,12 +214,10 @@
   // Language mapping for translation & TTS
   const LANG_META = {
     "en-US": { tl: "en", ttsCodes: ["en-US", "en"], label: "English" },
-    "en-GB": { tl: "en", ttsCodes: ["en-GB", "en"], label: "English UK" },
     "vi-VN": { tl: "vi", ttsCodes: ["vi-VN", "vi"], label: "Tiếng Việt" },
     "zh-CN": { tl: "zh-CN", ttsCodes: ["zh-CN", "zh"], label: "中文" },
     "ja-JP": { tl: "ja", ttsCodes: ["ja-JP", "ja"], label: "日本語" },
     "fr-FR": { tl: "fr", ttsCodes: ["fr-FR", "fr"], label: "Français" },
-    "ar-SA": { tl: "ar", ttsCodes: ["ar-SA", "ar-EG", "ar"], label: "العربية" },
     "es-ES": { tl: "es", ttsCodes: ["es-ES", "es"], label: "Español" },
     "ko-KR": { tl: "ko", ttsCodes: ["ko-KR", "ko"], label: "한국어" },
     "de-DE": { tl: "de", ttsCodes: ["de-DE", "de"], label: "Deutsch" }
@@ -388,9 +383,7 @@
     const full = targetLang.toLowerCase();
     const base = full.split("-")[0];
 
-    // 1. Exact locale match
     let voice = availableVoices.find(v => v.lang.toLowerCase().replace("_", "-") === full);
-    // 2. Base language or Chinese/Arabic variant match
     if (!voice) {
       voice = availableVoices.find(v => {
         const l = v.lang.toLowerCase().replace("_", "-");
@@ -405,13 +398,6 @@
 
   function buildSpokenText(channelName, title, desc, targetLang) {
     const base = (targetLang || "en-US").split("-")[0].toLowerCase();
-    if (base === "ar") {
-      // Keep pure Arabic letters & Arabic punctuation so RTL engines speak cleanly
-      const cleanTitle = title.replace(/[A-Za-z0-9|•/\\]+/g, " ").replace(/\s+/g, " ").trim();
-      const cleanDesc = desc.replace(/[A-Za-z0-9|•/\\]+/g, " ").replace(/\s+/g, " ").trim();
-      const parts = ["أخبار إيبكس", cleanTitle, cleanDesc].filter(Boolean);
-      return parts.join("، ") + "۔";
-    }
     if (base === "zh") {
       return `${channelName}。${title}。${desc}`;
     }
@@ -427,7 +413,7 @@
 
     for (const ch of chars) {
       buf += ch;
-      const isBreakChar = /[。！？；.!?\n،؛؟]/.test(ch);
+      const isBreakChar = /[。！？；.!?\n]/.test(ch);
       if ((isBreakChar && buf.length >= 18) || buf.length >= maxLen) {
         const trimmed = buf.trim();
         if (trimmed) chunks.push(trimmed);
@@ -470,7 +456,6 @@
     const playChunkWithUrls = (urls, urlIdx) => {
       if (!isPlayingTTS || session !== playSessionId) return;
       if (urlIdx >= urls.length) {
-        // Move to next chunk or next article so audio never stalls
         chunkIdx++;
         if (chunkIdx < chunks.length) {
           startChunk(chunkIdx);
@@ -484,7 +469,6 @@
       fallbackAudio.src = urls[urlIdx];
       fallbackAudio.playbackRate = rate;
 
-      // Safety guard if stream hangs
       fallbackTimer = setTimeout(() => {
         playChunkWithUrls(urls, urlIdx + 1);
       }, 12000);
@@ -512,7 +496,7 @@
 
     const startChunk = (idx) => {
       if (!isPlayingTTS || session !== playSessionId) return;
-      const primaryCode = meta.ttsCodes[0] || "ar-SA";
+      const primaryCode = meta.ttsCodes[0] || "en-US";
       const urls = getFallbackAudioUrls(chunks[idx], primaryCode);
       playChunkWithUrls(urls, 0);
     };
