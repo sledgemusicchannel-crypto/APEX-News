@@ -25,7 +25,7 @@
       --border: rgba(255, 255, 255, 0.08);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: var(--bg); color: var(--text); padding-bottom: 175px; -webkit-tap-highlight-color: transparent; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 185px; -webkit-tap-highlight-color: transparent; }
 
     /* Header */
     header {
@@ -33,7 +33,7 @@
       background: rgba(7, 11, 20, 0.94); backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border); padding: 14px 16px;
     }
-    .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .brand { display: flex; align-items: center; gap: 10px; }
     .logo-badge {
       width: 36px; height: 36px; border-radius: 10px;
@@ -43,12 +43,13 @@
     .brand h1 { font-size: 17px; font-weight: 800; letter-spacing: 0.4px; }
     .brand span { font-size: 11px; color: var(--cyan); display: block; font-weight: 600; }
 
+    .header-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
     .controls-row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
     select, .pill-btn {
       background: var(--card); color: var(--text); border: 1px solid var(--border);
-      padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; outline: none;
+      padding: 8px 11px; border-radius: 10px; font-size: 12px; font-weight: 600; outline: none; text-decoration: none;
     }
-    select { flex: 1; min-width: 130px; }
+    select { flex: 1; min-width: 130px; font-size: 13px; }
     .pill-btn.active { border-color: var(--cyan); color: var(--cyan); background: rgba(0, 229, 255, 0.1); }
 
     /* Live 24/7 Radio Strip */
@@ -88,13 +89,22 @@
       background: var(--card-active); border-color: var(--cyan);
       box-shadow: 0 0 20px rgba(0, 229, 255, 0.14);
     }
-    .card-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--cyan); font-weight: 700; margin-bottom: 6px; }
+    .card-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--cyan); font-weight: 700; margin-bottom: 6px; flex-wrap: wrap; }
     .card-meta .time { color: var(--muted); font-weight: 500; }
     .card-title { font-size: 16px; font-weight: 700; line-height: 1.38; margin-bottom: 8px; }
     .card-desc { font-size: 13px; color: var(--muted); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
     .card-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
     .listen-tag { font-size: 12px; font-weight: 700; color: var(--gold); }
     .ext-link { font-size: 12px; color: var(--cyan); text-decoration: none; font-weight: 600; }
+
+    /* App Footer for Contact & Policy Transparency */
+    .app-footer {
+      margin: 24px 16px 8px; padding: 14px; background: var(--card);
+      border: 1px solid var(--border); border-radius: 14px; font-size: 12px; color: var(--muted);
+    }
+    .app-footer strong { color: var(--text); }
+    .footer-links { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
+    .footer-links a { color: var(--cyan); text-decoration: none; font-weight: 700; }
 
     /* Cockpit Audio Dock (Hands-Free Driving/Hiking Controls) */
     .dock {
@@ -128,7 +138,10 @@
         <span>LIVE WORLD AUDIO</span>
       </div>
     </div>
-    <button id="wakeBtn" class="pill-btn active" onclick="toggleWakeLock()">🚗 Drive Lock: ON</button>
+    <div class="header-actions">
+      <a href="./contact.html" class="pill-btn">Contact Us</a>
+      <button id="wakeBtn" class="pill-btn active" onclick="toggleWakeLock()">🚗 Drive Lock: ON</button>
+    </div>
   </div>
 
   <div class="controls-row">
@@ -165,6 +178,16 @@
   <div class="status-msg">Connecting to global newsrooms in real time...</div>
 </main>
 
+<footer class="app-footer">
+  <div><strong>APEX MOBILITY SYSTEM</strong> • News Aggregator &amp; Live Audio Briefing</div>
+  <div>Support: <a href="mailto:apexmobilitysystem@gmail.com" style="color: var(--cyan);">apexmobilitysystem@gmail.com</a></div>
+  <div class="footer-links">
+    <a href="./contact.html">Contact Us</a>
+    <a href="./legal.html#privacy">Privacy Policy</a>
+    <a href="./legal.html#terms">Terms of Service</a>
+  </div>
+</footer>
+
 <audio id="liveAudioPlayer" preload="none"></audio>
 <audio id="ttsFallbackAudio" preload="none"></audio>
 
@@ -184,6 +207,8 @@
       navigator.serviceWorker.register("./sw.js").catch(err => console.warn("SW error:", err));
     });
   }
+
+  const MAX_ARTICLE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
   // 1. Live 24/7 Direct Audio Streams
   const LIVE_RADIOS = [
@@ -275,22 +300,35 @@
 
   async function loadAllFeeds() {
     const feedSources = CHANNELS.filter(c => c.rss);
+    const now = Date.now();
     const promises = feedSources.map(async (ch) => {
       try {
         const api = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(ch.rss)}`;
         const res = await fetch(api);
         const data = await res.json();
         if (data.status === "ok" && data.items) {
-          return data.items.slice(0, 6).map(item => ({
-            channelId: ch.id,
-            channelName: ch.name,
-            srcLang: ch.srcLang || "en",
-            title: stripHtml(item.title),
-            desc: stripHtml(item.description || item.content || ""),
-            link: item.link,
-            pubDate: new Date(item.pubDate).getTime() || Date.now(),
-            timeStr: formatTime(item.pubDate)
-          }));
+          return data.items
+            .map(item => {
+              const parsedDate = new Date(item.pubDate).getTime();
+              const pubDate = isNaN(parsedDate) ? now : parsedDate;
+              const author = stripHtml(item.author || "").trim();
+              const sourceLabel = author && author.toLowerCase() !== ch.name.toLowerCase()
+                ? `${ch.name} • ${author}`
+                : ch.name;
+              return {
+                channelId: ch.id,
+                channelName: ch.name,
+                sourceLabel,
+                srcLang: ch.srcLang || "en",
+                title: stripHtml(item.title),
+                desc: stripHtml(item.description || item.content || ""),
+                link: item.link,
+                pubDate,
+                timeStr: formatTime(pubDate)
+              };
+            })
+            .filter(item => (now - item.pubDate) <= MAX_ARTICLE_AGE_MS)
+            .slice(0, 6);
         }
       } catch (e) { console.warn("Feed skipped:", ch.name); }
       return [];
@@ -320,7 +358,7 @@
     const container = document.getElementById("newsFeed");
     const targetLang = document.getElementById("langSelect").value;
     if (!filteredArticles.length) {
-      container.innerHTML = `<div class="status-msg">No stories loaded yet. Check connection or tap ↻ Live.</div>`;
+      container.innerHTML = `<div class="status-msg">No recent stories loaded yet. Check connection or tap ↻ Live.</div>`;
       return;
     }
     container.innerHTML = filteredArticles.map((art, idx) => {
@@ -330,7 +368,7 @@
       return `
         <article class="news-card ${isPlayingTTS && idx === currentIndex ? 'speaking' : ''}" id="card-${idx}" onclick="playAt(${idx})">
           <div class="card-meta">
-            <span>${art.channelName}</span>
+            <span>Source: ${art.sourceLabel}</span>
             <span class="time">${art.timeStr}</span>
           </div>
           <div class="card-title">${displayTitle}</div>
@@ -429,7 +467,7 @@
     const langShort = tlCode.split("-")[0];
     return [
       `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tlCode)}&q=${q}`,
-      `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(langShort)}&q=${q}`,
+      `https://translate.google.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(langShort)}&q=${q}`,
       `https://code.responsivevoice.org/getvoice.php?t=${q}&tl=${encodeURIComponent(langShort)}`
     ];
   }
@@ -695,10 +733,12 @@
     return (tmp.textContent || tmp.innerText || "").replace(/\s+/g, " ").trim();
   }
 
-  function formatTime(dateStr) {
-    const d = new Date(dateStr);
+  function formatTime(ts) {
+    const d = new Date(ts);
     if (isNaN(d)) return "Live";
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const datePart = d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+    const timePart = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return `${datePart} • ${timePart}`;
   }
 
   init();
