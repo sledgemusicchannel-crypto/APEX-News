@@ -258,17 +258,20 @@
   let availableVoices = [];
   let playSessionId = 0;
   let fallbackTimer = null;
+  let activeUtterance = null;
+  let lastAdvanceTs = 0;
 
   const translationCache = new Map();
-  const synth = window.speechSynthesis;
+  const synth = window.speechSynthesis || null;
   const radioAudio = document.getElementById("liveAudioPlayer");
   const fallbackAudio = document.getElementById("ttsFallbackAudio");
 
   function loadVoices() {
+    if (!synth) return;
     availableVoices = synth.getVoices();
   }
   loadVoices();
-  if (synth.onvoiceschanged !== undefined) {
+  if (synth && synth.onvoiceschanged !== undefined) {
     synth.onvoiceschanged = loadVoices;
   }
 
@@ -344,13 +347,14 @@
     currentIndex = 0;
     renderChannelTabs();
     applyFilter();
-    if (isPlayingTTS) speakCurrent();
+    if (isPlayingTTS) speakCurrent(true);
   }
 
   function applyFilter() {
     filteredArticles = activeChannel === "ALL"
       ? allArticles
       : allArticles.filter(a => a.channelId === activeChannel);
+    if (currentIndex >= filteredArticles.length) currentIndex = 0;
     renderFeed();
   }
 
@@ -417,7 +421,8 @@
   }
 
   function findNativeVoice(targetLang) {
-    if (!availableVoices.length) availableVoices = synth.getVoices();
+    if (!availableVoices.length) loadVoices();
+    if (!availableVoices.length) return null;
     const full = targetLang.toLowerCase();
     const base = full.split("-")[0];
 
@@ -431,15 +436,17 @@
         return l.startsWith(base + "-") || l === base;
       });
     }
-    return voice || null;
+    return voice || availableVoices.find(v => v.default) || availableVoices[0] || null;
   }
 
   function buildSpokenText(channelName, title, desc, targetLang) {
     const base = (targetLang || "en-US").split("-")[0].toLowerCase();
+    const safeTitle = (title || "").trim();
+    const safeDesc = (desc || "").trim();
     if (base === "zh") {
-      return `${channelName}。${title}。${desc}`;
+      return `${channelName}。${safeTitle}。${safeDesc}`;
     }
-    return `${channelName}. ${title}. ${desc}`;
+    return `${channelName}. ${safeTitle}. ${safeDesc}`;
   }
 
   function splitTextForAudio(text, maxLen = 120) {
@@ -467,49 +474,66 @@
     const langShort = tlCode.split("-")[0];
     return [
       `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tlCode)}&q=${q}`,
-      `https://translate.google.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(langShort)}&q=${q}`,
-      `https://code.responsivevoice.org/getvoice.php?t=${q}&tl=${encodeURIComponent(langShort)}`
+      `https://translate.google.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(langShort)}&q=${q}`
     ];
   }
 
-  function speakViaCloudFallback(text, targetLang, rate, session) {
+  function safeAdvanceStory(session, localized) {
+    if (!isPlayingTTS || session !== playSessionId || !filteredArticles.length) return;
+    const now = Date.now();
+    if (now - lastAdvanceTs < 400) return;
+    lastAdvanceTs = now;
+    currentIndex = (currentIndex + 1) % filteredArticles.length;
+    speakCurrent(true);
+  }
+
+  function speakViaCloudFallback(text, targetLang, rate, session, localized) {
     const meta = LANG_META[targetLang] || { ttsCodes: ["en-US", "en"], label: targetLang };
     const chunks = splitTextForAudio(text, 120);
     if (!chunks.length) {
-      if (isPlayingTTS && session === playSessionId) {
-        currentIndex = (currentIndex + 1) % filteredArticles.length;
-        speakCurrent();
-      }
+      safeAdvanceStory(session, localized);
       return;
     }
 
     let chunkIdx = 0;
-
-    const advanceToNextStory = () => {
-      if (!isPlayingTTS || session !== playSessionId) return;
-      currentIndex = (currentIndex + 1) % filteredArticles.length;
-      speakCurrent();
-    };
+    let anyAudioPlayed = false;
 
     const playChunkWithUrls = (urls, urlIdx) => {
       if (!isPlayingTTS || session !== playSessionId) return;
       if (urlIdx >= urls.length) {
+        if (!anyAudioPlayed) {
+          // Audio stream failed/blocked in browser; pause auto-advance so list does not spin silently
+          isPlayingTTS = false;
+          document.getElementById("playPauseBtn").textContent = "▶ Play Nonstop";
+          document.getElementById("nowPlaying").textContent = "Audio voice unavailable in this browser — tap a card or use 24/7 Live Radio above";
+          renderFeed();
+          return;
+        }
         chunkIdx++;
         if (chunkIdx < chunks.length) {
           startChunk(chunkIdx);
         } else {
-          advanceToNextStory();
+          safeAdvanceStory(session, localized);
         }
         return;
       }
 
       clearTimeout(fallbackTimer);
+      fallbackAudio.onplaying = null;
+      fallbackAudio.onended = null;
+      fallbackAudio.onerror = null;
+
       fallbackAudio.src = urls[urlIdx];
       fallbackAudio.playbackRate = rate;
 
       fallbackTimer = setTimeout(() => {
         playChunkWithUrls(urls, urlIdx + 1);
-      }, 12000);
+      }, 7000);
+
+      fallbackAudio.onplaying = () => {
+        anyAudioPlayed = true;
+        clearTimeout(fallbackTimer);
+      };
 
       fallbackAudio.onended = () => {
         clearTimeout(fallbackTimer);
@@ -517,7 +541,7 @@
         if (chunkIdx < chunks.length) {
           startChunk(chunkIdx);
         } else {
-          advanceToNextStory();
+          safeAdvanceStory(session, localized);
         }
       };
 
@@ -545,14 +569,32 @@
   function stopAllSpeech() {
     playSessionId++;
     clearTimeout(fallbackTimer);
-    synth.cancel();
-    fallbackAudio.pause();
-    fallbackAudio.removeAttribute("src");
-    fallbackAudio.load();
+    if (activeUtterance) {
+      activeUtterance.onstart = null;
+      activeUtterance.onend = null;
+      activeUtterance.onerror = null;
+      activeUtterance = null;
+    }
+    if (synth) {
+      try { synth.cancel(); } catch (e) {}
+    }
+    fallbackAudio.onplaying = null;
+    fallbackAudio.onended = null;
+    fallbackAudio.onerror = null;
+    try {
+      fallbackAudio.pause();
+      fallbackAudio.removeAttribute("src");
+      fallbackAudio.load();
+    } catch (e) {}
   }
 
   function togglePlay() {
     stopRadio();
+    if (!filteredArticles.length) {
+      document.getElementById("nowPlaying").textContent = "Loading headlines... tap Play Nonstop in a moment.";
+      loadAllFeeds();
+      return;
+    }
     if (isPlayingTTS) {
       stopAllSpeech();
       isPlayingTTS = false;
@@ -560,18 +602,19 @@
       renderFeed();
     } else {
       isPlayingTTS = true;
-      speakCurrent();
+      speakCurrent(true);
     }
   }
 
   function playAt(index) {
     stopRadio();
+    if (!filteredArticles.length) return;
     currentIndex = index;
     isPlayingTTS = true;
-    speakCurrent();
+    speakCurrent(true);
   }
 
-  async function speakCurrent() {
+  async function speakCurrent(shouldScroll = true) {
     if (!filteredArticles.length) return;
     if (currentIndex >= filteredArticles.length) currentIndex = 0;
 
@@ -584,64 +627,92 @@
     const meta = LANG_META[lang] || { label: lang, ttsCodes: ["en-US", "en"] };
 
     document.getElementById("playPauseBtn").textContent = "⏸ Pause Audio";
-    document.getElementById("nowPlaying").textContent = `🌐 Translating to ${meta.label}...`;
+    document.getElementById("nowPlaying").textContent = `🌐 Preparing ${meta.label} briefing...`;
 
     const localized = await getLocalizedArticle(art, lang);
     if (!isPlayingTTS || session !== playSessionId) return;
 
     renderFeed();
-    scrollToCurrent();
+    if (shouldScroll) scrollToCurrent();
     updateDockUI(localized);
     updateMediaSession(art, localized);
 
     const textToRead = buildSpokenText(art.channelName, localized.title, localized.desc, lang);
-    const nativeVoice = findNativeVoice(lang);
+    const nativeVoice = synth ? findNativeVoice(lang) : null;
 
-    if (nativeVoice) {
+    if (synth && nativeVoice) {
+      let started = false;
+      let fallbackTriggered = false;
+
+      const triggerFallbackOnce = () => {
+        if (fallbackTriggered || !isPlayingTTS || session !== playSessionId) return;
+        fallbackTriggered = true;
+        speakViaCloudFallback(textToRead, lang, rate, session, localized);
+      };
+
       const utter = new SpeechSynthesisUtterance(textToRead);
+      activeUtterance = utter;
       utter.voice = nativeVoice;
       utter.lang = nativeVoice.lang;
       utter.rate = rate;
 
-      utter.onend = () => {
-        if (isPlayingTTS && session === playSessionId) {
-          currentIndex = (currentIndex + 1) % filteredArticles.length;
-          speakCurrent();
+      const startGuard = setTimeout(() => {
+        if (!started && isPlayingTTS && session === playSessionId) {
+          triggerFallbackOnce();
         }
+      }, 2500);
+
+      utter.onstart = () => {
+        if (session !== playSessionId) return;
+        started = true;
+        clearTimeout(startGuard);
+      };
+
+      utter.onend = () => {
+        clearTimeout(startGuard);
+        if (!isPlayingTTS || session !== playSessionId || fallbackTriggered) return;
+        safeAdvanceStory(session, localized);
       };
 
       utter.onerror = (e) => {
-        if (e.error === "interrupted" || e.error === "canceled") return;
-        if (isPlayingTTS && session === playSessionId) {
-          speakViaCloudFallback(textToRead, lang, rate, session);
+        clearTimeout(startGuard);
+        if (session !== playSessionId) return;
+        if (e && (e.error === "interrupted" || e.error === "canceled")) return;
+        if (!started) {
+          triggerFallbackOnce();
         }
       };
 
-      synth.speak(utter);
+      try {
+        synth.speak(utter);
+      } catch (err) {
+        clearTimeout(startGuard);
+        triggerFallbackOnce();
+      }
     } else {
-      speakViaCloudFallback(textToRead, lang, rate, session);
+      speakViaCloudFallback(textToRead, lang, rate, session, localized);
     }
   }
 
   function nextArticle() {
     if (!filteredArticles.length) return;
     currentIndex = (currentIndex + 1) % filteredArticles.length;
-    if (isPlayingTTS) speakCurrent(); else renderFeed();
+    if (isPlayingTTS) speakCurrent(true); else { renderFeed(); scrollToCurrent(); }
   }
 
   function prevArticle() {
     if (!filteredArticles.length) return;
     currentIndex = (currentIndex - 1 + filteredArticles.length) % filteredArticles.length;
-    if (isPlayingTTS) speakCurrent(); else renderFeed();
+    if (isPlayingTTS) speakCurrent(true); else { renderFeed(); scrollToCurrent(); }
   }
 
   function changeLanguage() {
     renderFeed();
-    if (isPlayingTTS) speakCurrent();
+    if (isPlayingTTS) speakCurrent(false);
   }
 
   function updateRate() {
-    if (isPlayingTTS) speakCurrent();
+    if (isPlayingTTS) speakCurrent(false);
   }
 
   function toggleRadio(index) {
@@ -699,7 +770,7 @@
           { src: "./512x512.png", sizes: "512x512", type: "image/png" }
         ]
       });
-      navigator.mediaSession.setActionHandler("play", () => { isPlayingTTS = true; speakCurrent(); });
+      navigator.mediaSession.setActionHandler("play", () => { isPlayingTTS = true; speakCurrent(true); });
       navigator.mediaSession.setActionHandler("pause", () => { isPlayingTTS = false; stopAllSpeech(); updateDockUI(); });
       navigator.mediaSession.setActionHandler("previoustrack", prevArticle);
       navigator.mediaSession.setActionHandler("nexttrack", nextArticle);
