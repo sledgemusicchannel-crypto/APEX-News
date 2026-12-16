@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#070b14" />
-  <meta name="description" content="APEX News — Real-time live world audio news in multiple languages for driving, biking, hiking, and daily commuting." />
-  <title>APEX News — Live World Audio</title>
+  <meta name="description" content="APEX News — Real-time live world audio and video news in multiple languages for driving, biking, hiking, and daily commuting." />
+  <title>APEX News — Live World Audio &amp; Video</title>
 
   <!-- PWA Manifest & Icons -->
   <link rel="manifest" href="./manifest.json" />
@@ -47,7 +47,7 @@
     .controls-row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
     select, .pill-btn {
       background: var(--card); color: var(--text); border: 1px solid var(--border);
-      padding: 8px 11px; border-radius: 10px; font-size: 12px; font-weight: 600; outline: none; text-decoration: none;
+      padding: 8px 11px; border-radius: 10px; font-size: 12px; font-weight: 600; outline: none; text-decoration: none; cursor: pointer;
     }
     select { flex: 1; min-width: 130px; font-size: 13px; }
     .pill-btn.active { border-color: var(--cyan); color: var(--cyan); background: rgba(0, 229, 255, 0.1); }
@@ -69,6 +69,25 @@
       cursor: pointer; display: flex; align-items: center; gap: 6px;
     }
     .radio-chip.playing { background: linear-gradient(135deg, #005577, #0a2540); border-color: var(--cyan); color: var(--cyan); }
+
+    /* Video Coverage Stage */
+    .video-stage {
+      margin: 8px 16px 6px; background: var(--card); border: 1px solid rgba(0, 229, 255, 0.25);
+      border-radius: 14px; padding: 12px; display: none;
+    }
+    .video-stage.active { display: block; }
+    .video-stage-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-bottom: 8px; font-size: 12px; color: var(--cyan); font-weight: 700;
+    }
+    .video-close-btn {
+      background: rgba(255, 255, 255, 0.08); color: var(--text); border: none;
+      border-radius: 8px; padding: 4px 10px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    video#newsVideoPlayer {
+      width: 100%; max-height: 240px; border-radius: 10px; background: #000; display: block;
+    }
+    .video-caption { margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--text); }
 
     /* Channel Tabs */
     .channels-scroll { display: flex; gap: 8px; overflow-x: auto; padding: 8px 16px 12px; scrollbar-width: none; }
@@ -93,8 +112,13 @@
     .card-meta .time { color: var(--muted); font-weight: 500; }
     .card-title { font-size: 16px; font-weight: 700; line-height: 1.38; margin-bottom: 8px; }
     .card-desc { font-size: 13px; color: var(--muted); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-    .card-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+    .card-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+    .action-left { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     .listen-tag { font-size: 12px; font-weight: 700; color: var(--gold); }
+    .watch-btn {
+      background: rgba(0, 229, 255, 0.14); color: var(--cyan); border: 1px solid rgba(0, 229, 255, 0.35);
+      border-radius: 8px; padding: 4px 10px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
     .ext-link { font-size: 12px; color: var(--cyan); text-decoration: none; font-weight: 600; }
 
     /* App Footer for Contact & Policy Transparency */
@@ -135,7 +159,7 @@
       <div class="logo-badge">A</div>
       <div>
         <h1>APEX NEWS</h1>
-        <span>LIVE WORLD AUDIO</span>
+        <span>LIVE WORLD AUDIO &amp; VIDEO</span>
       </div>
     </div>
     <div class="header-actions">
@@ -163,6 +187,7 @@
       <option value="1.05">1.05x Brisk</option>
     </select>
 
+    <button id="videoOnlyBtn" class="pill-btn" onclick="toggleVideoFilter()">🎬 Video Only</button>
     <button class="pill-btn" onclick="loadAllFeeds()">↻ Live</button>
   </div>
 </header>
@@ -172,6 +197,15 @@
   <div class="radio-scroll" id="radioList"></div>
 </div>
 
+<section class="video-stage" id="videoStage" aria-live="polite">
+  <div class="video-stage-head">
+    <span id="videoSourceLabel">🎬 RSS VIDEO COVERAGE</span>
+    <button class="video-close-btn" onclick="closeVideoStage()">✕ Close Video</button>
+  </div>
+  <video id="newsVideoPlayer" controls playsinline preload="metadata"></video>
+  <div class="video-caption" id="videoCaption"></div>
+</section>
+
 <div class="channels-scroll" id="channelTabs"></div>
 
 <main class="feed" id="newsFeed">
@@ -179,7 +213,7 @@
 </main>
 
 <footer class="app-footer">
-  <div><strong>APEX MOBILITY SYSTEM</strong> • News Aggregator &amp; Live Audio Briefing</div>
+  <div><strong>APEX MOBILITY SYSTEM</strong> • News Aggregator &amp; Live Audio/Video Briefing</div>
   <div>Support: <a href="mailto:apexmobilitysystem@gmail.com" style="color: var(--cyan);">apexmobilitysystem@gmail.com</a></div>
   <div class="footer-links">
     <a href="./contact.html">Contact Us</a>
@@ -251,9 +285,11 @@
   let allArticles = [];
   let filteredArticles = [];
   let activeChannel = "ALL";
+  let videoOnlyMode = false;
   let currentIndex = 0;
   let isPlayingTTS = false;
   let activeRadioIndex = -1;
+  let activeVideoIndex = -1;
   let wakeLock = null;
   let availableVoices = [];
   let playSessionId = 0;
@@ -265,6 +301,8 @@
   const synth = window.speechSynthesis || null;
   const radioAudio = document.getElementById("liveAudioPlayer");
   const fallbackAudio = document.getElementById("ttsFallbackAudio");
+  const videoStage = document.getElementById("videoStage");
+  const newsVideoPlayer = document.getElementById("newsVideoPlayer");
 
   function loadVoices() {
     if (!synth) return;
@@ -281,6 +319,42 @@
     requestWakeLock();
     loadAllFeeds();
     setInterval(loadAllFeeds, 300000);
+  }
+
+  function extractVideoFromItem(item) {
+    const candidates = [];
+    if (item.enclosure) {
+      if (item.enclosure.link) candidates.push({ url: item.enclosure.link, type: item.enclosure.type || "" });
+      if (Array.isArray(item.enclosure)) {
+        item.enclosure.forEach(enc => {
+          if (enc && enc.link) candidates.push({ url: enc.link, type: enc.type || "" });
+        });
+      }
+    }
+    if (Array.isArray(item.media)) {
+      item.media.forEach(m => {
+        if (m && m.link) candidates.push({ url: m.link, type: m.type || "" });
+      });
+    }
+    const rawHtml = `${item.description || ""} ${item.content || ""}`;
+    const srcMatches = [...rawHtml.matchAll(/(?:src|href)=["']([^"']+\.(?:mp4|webm|m3u8)(?:\?[^"']*)?)["']/gi)];
+    srcMatches.forEach(match => {
+      if (match[1]) candidates.push({ url: match[1], type: "video/*" });
+    });
+
+    for (const c of candidates) {
+      const cleanUrl = (c.url || "").trim();
+      const lowerUrl = cleanUrl.toLowerCase();
+      const lowerType = (c.type || "").toLowerCase();
+      const isVideo =
+        lowerType.includes("video") ||
+        lowerType.includes("mpegurl") ||
+        /\.(mp4|webm|m3u8)(\?|#|$)/i.test(lowerUrl);
+      if (isVideo && /^https?:\/\//i.test(cleanUrl)) {
+        return cleanUrl;
+      }
+    }
+    return null;
   }
 
   function renderRadios() {
@@ -326,6 +400,7 @@
                 title: stripHtml(item.title),
                 desc: stripHtml(item.description || item.content || ""),
                 link: item.link,
+                videoUrl: extractVideoFromItem(item),
                 pubDate,
                 timeStr: formatTime(pubDate)
               };
@@ -350,10 +425,21 @@
     if (isPlayingTTS) speakCurrent(true);
   }
 
+  function toggleVideoFilter() {
+    videoOnlyMode = !videoOnlyMode;
+    currentIndex = 0;
+    const btn = document.getElementById("videoOnlyBtn");
+    btn.classList.toggle("active", videoOnlyMode);
+    applyFilter();
+  }
+
   function applyFilter() {
     filteredArticles = activeChannel === "ALL"
       ? allArticles
       : allArticles.filter(a => a.channelId === activeChannel);
+    if (videoOnlyMode) {
+      filteredArticles = filteredArticles.filter(a => Boolean(a.videoUrl));
+    }
     if (currentIndex >= filteredArticles.length) currentIndex = 0;
     renderFeed();
   }
@@ -362,15 +448,22 @@
     const container = document.getElementById("newsFeed");
     const targetLang = document.getElementById("langSelect").value;
     if (!filteredArticles.length) {
-      container.innerHTML = `<div class="status-msg">No recent stories loaded yet. Check connection or tap ↻ Live.</div>`;
+      container.innerHTML = videoOnlyMode
+        ? `<div class="status-msg">No RSS video clips in this filter right now. Tap 🎬 Video Only to view all audio &amp; world stories.</div>`
+        : `<div class="status-msg">No recent stories loaded yet. Check connection or tap ↻ Live.</div>`;
       return;
     }
     container.innerHTML = filteredArticles.map((art, idx) => {
       const cached = translationCache.get(`${art.link}::${targetLang}`);
       const displayTitle = cached ? cached.title : art.title;
       const displayDesc = cached ? cached.desc : art.desc;
+      const isSpeaking = isPlayingTTS && idx === currentIndex;
+      const isWatching = activeVideoIndex === idx;
+      const videoBadge = art.videoUrl
+        ? `<button class="watch-btn" onclick="event.stopPropagation(); playVideoAt(${idx})">${isWatching ? '⏹ Watching Video' : '🎬 Watch Video'}</button>`
+        : "";
       return `
-        <article class="news-card ${isPlayingTTS && idx === currentIndex ? 'speaking' : ''}" id="card-${idx}" onclick="playAt(${idx})">
+        <article class="news-card ${isSpeaking || isWatching ? 'speaking' : ''}" id="card-${idx}" onclick="playAt(${idx})">
           <div class="card-meta">
             <span>Source: ${art.sourceLabel}</span>
             <span class="time">${art.timeStr}</span>
@@ -378,12 +471,49 @@
           <div class="card-title">${displayTitle}</div>
           <div class="card-desc">${displayDesc}</div>
           <div class="card-actions">
-            <span class="listen-tag">${isPlayingTTS && idx === currentIndex ? '🔊 Reading Now...' : '▶ Tap to Listen'}</span>
-            <a class="ext-link" href="${art.link}" target="_blank" onclick="event.stopPropagation()">Full Story ↗</a>
+            <div class="action-left">
+              <span class="listen-tag">${isSpeaking ? '🔊 Reading Now...' : '▶ Tap to Listen'}</span>
+              ${videoBadge}
+            </div>
+            <a class="ext-link" href="${art.link}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Full Story ↗</a>
           </div>
         </article>
       `;
     }).join("");
+  }
+
+  function playVideoAt(index) {
+    const art = filteredArticles[index];
+    if (!art || !art.videoUrl) return;
+    stopAllSpeech();
+    stopRadio();
+    isPlayingTTS = false;
+    currentIndex = index;
+    activeVideoIndex = index;
+    updateDockUI();
+
+    const targetLang = document.getElementById("langSelect").value;
+    const cached = translationCache.get(`${art.link}::${targetLang}`);
+    const displayTitle = cached ? cached.title : art.title;
+
+    document.getElementById("videoSourceLabel").textContent = `🎬 ${art.channelName}`;
+    document.getElementById("videoCaption").textContent = displayTitle;
+    newsVideoPlayer.src = art.videoUrl;
+    videoStage.classList.add("active");
+    newsVideoPlayer.play().catch(() => {});
+    renderFeed();
+    videoStage.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function closeVideoStage() {
+    try {
+      newsVideoPlayer.pause();
+      newsVideoPlayer.removeAttribute("src");
+      newsVideoPlayer.load();
+    } catch (e) {}
+    activeVideoIndex = -1;
+    videoStage.classList.remove("active");
+    renderFeed();
   }
 
   async function getLocalizedArticle(art, targetLang) {
@@ -589,6 +719,7 @@
 
   function togglePlay() {
     stopRadio();
+    if (activeVideoIndex !== -1) closeVideoStage();
     if (!filteredArticles.length) {
       document.getElementById("nowPlaying").textContent = "Loading headlines... tap Play Nonstop in a moment.";
       loadAllFeeds();
@@ -607,6 +738,7 @@
 
   function playAt(index) {
     stopRadio();
+    if (activeVideoIndex !== -1) closeVideoStage();
     if (!filteredArticles.length) return;
     currentIndex = index;
     isPlayingTTS = true;
@@ -719,6 +851,7 @@
       stopAllSpeech();
       isPlayingTTS = false;
     }
+    if (activeVideoIndex !== -1) closeVideoStage();
     if (activeRadioIndex === index) {
       stopRadio();
     } else {
@@ -747,6 +880,9 @@
       const title = localized ? localized.title : art.title;
       btn.textContent = "⏸ Pause Audio";
       np.textContent = `🔊 [${currentIndex + 1}/${filteredArticles.length}] ${art.channelName}: ${title}`;
+    } else if (activeVideoIndex !== -1 && filteredArticles[activeVideoIndex]) {
+      btn.textContent = "▶ Play Nonstop";
+      np.textContent = `🎬 Watching Video: ${filteredArticles[activeVideoIndex].title}`;
     } else {
       btn.textContent = "▶ Play Nonstop";
       np.textContent = "Paused — Tap Play Nonstop for continuous world briefing";
@@ -763,7 +899,7 @@
       navigator.mediaSession.metadata = new MediaMetadata({
         title: localized ? localized.title : art.title,
         artist: `${art.channelName} • APEX News`,
-        album: "Live World Audio News",
+        album: "Live World Audio & Video News",
         artwork: [
           { src: "./192x192.png", sizes: "192x192", type: "image/png" },
           { src: "./512x512.png", sizes: "512x512", type: "image/png" }
