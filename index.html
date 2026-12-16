@@ -298,6 +298,8 @@
   ];
 
   // 3. Real-Time Podcast Stations / RSS Feeds
+  // When a show has a direct public RSS XML URL, set `rss` to that XML URL.
+  // Otherwise set `homeUrl` so users can open the official show page without broken/NXDOMAIN links.
   const PODCAST_STATIONS = [
     { id: "ALL_PODS", name: "🎙️ All Podcasts", rss: null, srcLang: "en" },
     { id: "NPR_NEWS_NOW", name: "NPR News Now", rss: "https://feeds.npr.org/500005/podcast.xml", homeUrl: "https://www.npr.org/podcasts/500005/npr-news-now", srcLang: "en" },
@@ -309,17 +311,17 @@
     { id: "LIFE_KIT", name: "Life Kit (Mindset & Habit)", rss: "https://feeds.npr.org/510338/podcast.xml", homeUrl: "https://www.npr.org/podcasts/510338/life-kit", srcLang: "en" },
     { id: "RABBIT_HOLE", name: "Rabbit Hole Research", rss: "https://rabbitholeresearch.org/api/feed.xml", homeUrl: "https://rabbitholeresearch.org/", srcLang: "en" },
     {
+      id: "5TH_KIND",
+      name: "The 5th Kind (Paul Wallis)",
+      rss: null,
+      homeUrl: "https://the5thkind.com/podcasts/",
+      srcLang: "en"
+    },
+    {
       id: "4BK",
       name: "4biddenknowledge (Billy Carson)",
       rss: null,
       homeUrl: "https://billycarson.buzzsprout.com/",
-      srcLang: "en"
-    },
-    {
-      id: "5TH_KIND",
-      name: "The 5th Kind (Paul Wallis)",
-      rss: null,
-      homeUrl: "https://www.paulanhonywallis.com/",
       srcLang: "en"
     }
   ];
@@ -451,10 +453,6 @@
     return { videoUrl, audioUrl };
   }
 
-  function extractVideoFromItem(item) {
-    return extractMediaFromItem(item).videoUrl;
-  }
-
   function renderRadios() {
     const el = document.getElementById("radioList");
     el.innerHTML = LIVE_RADIOS.map((r, i) => `
@@ -484,7 +482,7 @@
 
   function normalizeFeedItems(ch, rawItems, now, maxAgeMs) {
     return rawItems
-      .map(item => {
+      .map((item, idx) => {
         const parsedDate = new Date(item.pubDate).getTime();
         const pubDate = isNaN(parsedDate) ? now : parsedDate;
         const author = stripHtml(item.author || "").trim();
@@ -494,7 +492,9 @@
         const cleanTitle = stripHtml(item.title);
         const cleanDesc = stripHtml(item.description || item.content || "") || cleanTitle;
         const media = extractMediaFromItem(item);
+        const uid = item.link || `${ch.id}-${idx}-${cleanTitle.slice(0, 24)}`;
         return {
+          uid,
           channelId: ch.id,
           channelName: ch.name,
           sourceLabel,
@@ -583,7 +583,10 @@
 
     const results = await Promise.all(promises);
     allArticles = results.flat().sort((a, b) => b.pubDate - a.pubDate);
-    if (appMode === "NEWS") applyFilter();
+    if (appMode === "NEWS") {
+      await localizeVisibleBatch(allArticles.slice(0, 12));
+      applyFilter();
+    }
   }
 
   async function loadAllPodcasts() {
@@ -600,7 +603,16 @@
 
     const results = await Promise.all(promises);
     allPodcasts = results.flat().sort((a, b) => b.pubDate - a.pubDate);
-    if (appMode === "PODCAST") applyPodcastFilter();
+    if (appMode === "PODCAST") {
+      await localizeVisibleBatch(allPodcasts.slice(0, 12));
+      applyPodcastFilter();
+    }
+  }
+
+  async function localizeVisibleBatch(items) {
+    const lang = document.getElementById("langSelect").value;
+    if (!items.length || lang === "en-US") return;
+    await Promise.all(items.map(item => getLocalizedItem(item, lang)));
   }
 
   function selectPodcastStation(id) {
@@ -636,7 +648,7 @@
     }
 
     container.innerHTML = filteredPodcasts.map((pod, idx) => {
-      const cached = translationCache.get(`${pod.link}::${targetLang}`);
+      const cached = translationCache.get(`${pod.uid}::${targetLang}`);
       const displayTitle = cached ? cached.title : pod.title;
       const displayDesc = cached ? cached.desc : pod.desc;
       const isPlaying = (isPlayingPodcast || isPlayingTTS) && idx === currentPodcastIndex;
@@ -680,7 +692,7 @@
     isPlayingPodcast = false;
   }
 
-  function playPodcastAt(index) {
+  async function playPodcastAt(index) {
     const pod = filteredPodcasts[index];
     if (!pod) return;
     stopAllSpeech();
@@ -691,7 +703,11 @@
     isPlayingTTS = false;
     currentPodcastIndex = index;
 
+    const lang = document.getElementById("langSelect").value;
     const rate = parseFloat(document.getElementById("rateSelect").value) || 0.80;
+    const localized = await getLocalizedItem(pod, lang);
+    renderPodcastFeed();
+    scrollToCard(index);
 
     if (pod.audioUrl) {
       isPlayingPodcast = true;
@@ -713,10 +729,8 @@
         speakCustomItem(pod, index, true);
       });
       document.getElementById("playPauseBtn").textContent = "⏸ Pause";
-      document.getElementById("nowPlaying").textContent = `🎙️ [${index + 1}/${filteredPodcasts.length}] ${pod.channelName}: ${pod.title}`;
-      renderPodcastFeed();
-      scrollToCard(index);
-      updateMediaSession(pod, null);
+      document.getElementById("nowPlaying").textContent = `🎙️ [${index + 1}/${filteredPodcasts.length}] ${pod.channelName}: ${localized.title}`;
+      updateMediaSession(pod, localized);
     } else {
       isPlayingTTS = true;
       speakCustomItem(pod, index, true);
@@ -770,7 +784,7 @@
       return;
     }
     container.innerHTML = filteredArticles.map((art, idx) => {
-      const cached = translationCache.get(`${art.link}::${targetLang}`);
+      const cached = translationCache.get(`${art.uid}::${targetLang}`);
       const displayTitle = cached ? cached.title : art.title;
       const displayDesc = cached ? cached.desc : art.desc;
       const isSpeaking = isPlayingTTS && idx === currentIndex;
@@ -798,7 +812,7 @@
     }).join("");
   }
 
-  function playVideoAt(index) {
+  async function playVideoAt(index) {
     const list = appMode === "PODCAST" ? filteredPodcasts : filteredArticles;
     const art = list[index];
     if (!art || !art.videoUrl) return;
@@ -815,11 +829,10 @@
     updateDockUI();
 
     const targetLang = document.getElementById("langSelect").value;
-    const cached = translationCache.get(`${art.link}::${targetLang}`);
-    const displayTitle = cached ? cached.title : art.title;
+    const localized = await getLocalizedItem(art, targetLang);
 
     document.getElementById("videoSourceLabel").textContent = `🎬 ${art.channelName}`;
-    document.getElementById("videoCaption").textContent = displayTitle;
+    document.getElementById("videoCaption").textContent = localized.title;
     newsVideoPlayer.src = art.videoUrl;
     videoStage.classList.add("active");
     newsVideoPlayer.play().catch(() => {});
@@ -838,38 +851,60 @@
     renderFeed();
   }
 
-  async function getLocalizedArticle(art, targetLang) {
+  async function translateSingleString(txt, sourceLang, targetTl) {
+    const clean = (txt || "").trim();
+    if (!clean) return "";
+
+    try {
+      const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sourceLang)}&tl=${encodeURIComponent(targetTl)}&dt=t&q=${encodeURIComponent(clean.slice(0, 500))}`;
+      const r = await fetch(gUrl);
+      if (r.ok) {
+        const data = await r.json();
+        if (Array.isArray(data) && Array.isArray(data[0])) {
+          const out = data[0].map(part => (Array.isArray(part) ? part[0] : "")).join("").trim();
+          if (out) return out;
+        }
+      }
+    } catch (_) {}
+
+    try {
+      const mUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 450))}&langpair=${encodeURIComponent(sourceLang)}|${encodeURIComponent(targetTl)}`;
+      const r2 = await fetch(mUrl);
+      if (r2.ok) {
+        const d2 = await r2.json();
+        const translated = d2 && d2.responseData && d2.responseData.translatedText;
+        if (translated && !/MYMEMORY WARNING/i.test(translated)) {
+          return translated.trim();
+        }
+      }
+    } catch (_) {}
+
+    return clean;
+  }
+
+  async function getLocalizedItem(item, targetLang) {
     const meta = LANG_META[targetLang] || { tl: "en", ttsCodes: ["en-US", "en"] };
-    if (art.srcLang === meta.tl || (art.srcLang === "en" && meta.tl === "en")) {
-      return { title: art.title, desc: art.desc };
+    const srcTl = (item.srcLang || "en").split("-")[0];
+    if (srcTl === meta.tl) {
+      return { title: item.title, desc: item.desc };
     }
 
-    const cacheKey = `${art.link}::${targetLang}`;
+    const cacheKey = `${item.uid}::${targetLang}`;
     if (translationCache.has(cacheKey)) {
       return translationCache.get(cacheKey);
     }
 
-    try {
-      const translateText = async (txt) => {
-        if (!txt) return "";
-        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(meta.tl)}&dt=t&q=${encodeURIComponent(txt.slice(0, 500))}`;
-        const r = await fetch(url);
-        const data = await r.json();
-        return data[0].map(part => part[0]).join("");
-      };
+    const [tTitle, tDesc] = await Promise.all([
+      translateSingleString(item.title, srcTl || "auto", meta.tl),
+      translateSingleString(item.desc, srcTl || "auto", meta.tl)
+    ]);
 
-      const [tTitle, tDesc] = await Promise.all([
-        translateText(art.title),
-        translateText(art.desc)
-      ]);
-
-      const localized = { title: tTitle || art.title, desc: tDesc || art.desc };
-      translationCache.set(cacheKey, localized);
-      return localized;
-    } catch (err) {
-      console.warn("Translation fallback to original:", err);
-      return { title: art.title, desc: art.desc };
-    }
+    const localized = {
+      title: tTitle || item.title,
+      desc: tDesc || item.desc
+    };
+    translationCache.set(cacheKey, localized);
+    return localized;
   }
 
   function findNativeVoice(targetLang) {
@@ -930,7 +965,7 @@
     ];
   }
 
-  function safeAdvanceStory(session, localized) {
+  function safeAdvanceStory(session) {
     if (!isPlayingTTS || session !== playSessionId || !filteredArticles.length) return;
     const now = Date.now();
     if (now - lastAdvanceTs < 400) return;
@@ -939,11 +974,11 @@
     speakCurrent(true);
   }
 
-  function speakViaCloudFallback(text, targetLang, rate, session, localized) {
+  function speakViaCloudFallback(text, targetLang, rate, session) {
     const meta = LANG_META[targetLang] || { ttsCodes: ["en-US", "en"], label: targetLang };
     const chunks = splitTextForAudio(text, 120);
     if (!chunks.length) {
-      safeAdvanceStory(session, localized);
+      safeAdvanceStory(session);
       return;
     }
 
@@ -964,7 +999,7 @@
         if (chunkIdx < chunks.length) {
           startChunk(chunkIdx);
         } else {
-          safeAdvanceStory(session, localized);
+          safeAdvanceStory(session);
         }
         return;
       }
@@ -992,7 +1027,7 @@
         if (chunkIdx < chunks.length) {
           startChunk(chunkIdx);
         } else {
-          safeAdvanceStory(session, localized);
+          safeAdvanceStory(session);
         }
       };
 
@@ -1097,7 +1132,7 @@
     document.getElementById("playPauseBtn").textContent = "⏸ Pause Audio";
     document.getElementById("nowPlaying").textContent = `🌐 Preparing ${meta.label} audio...`;
 
-    const localized = await getLocalizedArticle(item, lang);
+    const localized = await getLocalizedItem(item, lang);
     if (!isPlayingTTS || session !== playSessionId) return;
 
     renderFeed();
@@ -1115,7 +1150,7 @@
       const triggerFallbackOnce = () => {
         if (fallbackTriggered || !isPlayingTTS || session !== playSessionId) return;
         fallbackTriggered = true;
-        speakViaCloudFallback(textToRead, lang, rate, session, localized);
+        speakViaCloudFallback(textToRead, lang, rate, session);
       };
 
       const utter = new SpeechSynthesisUtterance(textToRead);
@@ -1143,7 +1178,7 @@
           currentPodcastIndex = (currentPodcastIndex + 1) % filteredPodcasts.length;
           playPodcastAt(currentPodcastIndex);
         } else {
-          safeAdvanceStory(session, localized);
+          safeAdvanceStory(session);
         }
       };
 
@@ -1163,7 +1198,7 @@
         triggerFallbackOnce();
       }
     } else {
-      speakViaCloudFallback(textToRead, lang, rate, session, localized);
+      speakViaCloudFallback(textToRead, lang, rate, session);
     }
   }
 
@@ -1213,7 +1248,7 @@
     const lang = document.getElementById("langSelect").value;
     const list = appMode === "PODCAST" ? filteredPodcasts : filteredArticles;
     if (list.length) {
-      await Promise.all(list.slice(0, 12).map(item => getLocalizedArticle(item, lang)));
+      await Promise.all(list.slice(0, 12).map(item => getLocalizedItem(item, lang)));
     }
     renderFeed();
     if (isPlayingTTS) speakCurrent(false);
@@ -1262,12 +1297,15 @@
     if (appMode === "PODCAST") {
       const pod = filteredPodcasts[currentPodcastIndex];
       if (isPlayingPodcast && pod) {
+        const cached = translationCache.get(`${pod.uid}::${document.getElementById("langSelect").value}`);
+        const title = localized ? localized.title : (cached ? cached.title : pod.title);
         btn.textContent = "⏸ Pause";
-        np.textContent = `🎙️ [${currentPodcastIndex + 1}/${filteredPodcasts.length}] ${pod.channelName}: ${pod.title}`;
+        np.textContent = `🎙️ [${currentPodcastIndex + 1}/${filteredPodcasts.length}] ${pod.channelName}: ${title}`;
         return;
       }
       if (isPlayingTTS && pod) {
-        const title = localized ? localized.title : pod.title;
+        const cached = translationCache.get(`${pod.uid}::${document.getElementById("langSelect").value}`);
+        const title = localized ? localized.title : (cached ? cached.title : pod.title);
         btn.textContent = "⏸ Pause Audio";
         np.textContent = `🔊 [${currentPodcastIndex + 1}/${filteredPodcasts.length}] ${pod.channelName}: ${title}`;
         return;
@@ -1279,7 +1317,8 @@
 
     const art = filteredArticles[currentIndex];
     if (isPlayingTTS && art) {
-      const title = localized ? localized.title : art.title;
+      const cached = translationCache.get(`${art.uid}::${document.getElementById("langSelect").value}`);
+      const title = localized ? localized.title : (cached ? cached.title : art.title);
       btn.textContent = "⏸ Pause Audio";
       np.textContent = `🔊 [${currentIndex + 1}/${filteredArticles.length}] ${art.channelName}: ${title}`;
     } else if (activeVideoIndex !== -1 && filteredArticles[activeVideoIndex]) {
