@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#070b14" />
-  <meta name="description" content="APEX News — Real-time live world audio and video news in multiple languages for driving, biking, hiking, and daily commuting." />
-  <title>APEX News — Live World Audio &amp; Video</title>
+  <meta name="description" content="APEX News — Real-time live world audio, video news, and hands-free podcasts in multiple languages for driving, walking, hiking, and daily commuting." />
+  <title>APEX News — Live World Audio, Video &amp; Podcasts</title>
 
   <!-- PWA Manifest & Icons -->
   <link rel="manifest" href="./manifest.json" />
@@ -51,6 +51,20 @@
     }
     select { flex: 1; min-width: 130px; font-size: 13px; }
     .pill-btn.active { border-color: var(--cyan); color: var(--cyan); background: rgba(0, 229, 255, 0.1); }
+
+    /* Mode Switcher (News vs Podcasts) */
+    .mode-bar {
+      display: flex; gap: 8px; padding: 10px 16px 2px; flex-wrap: wrap;
+    }
+    .mode-btn {
+      flex: 1; min-width: 140px; padding: 10px 14px; border-radius: 12px;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted);
+      font-size: 13px; font-weight: 800; cursor: pointer; transition: 0.2s;
+    }
+    .mode-btn.active {
+      background: linear-gradient(135deg, rgba(0, 229, 255, 0.18), rgba(0, 102, 255, 0.18));
+      border-color: var(--cyan); color: var(--cyan);
+    }
 
     /* Live 24/7 Radio Strip */
     .live-strip { padding: 12px 16px 4px; }
@@ -98,7 +112,7 @@
     }
     .ch-btn.active { background: var(--cyan); color: #050811; border-color: var(--cyan); }
 
-    /* News Feed */
+    /* News & Podcast Feed */
     .feed { padding: 4px 16px; display: flex; flex-direction: column; gap: 12px; }
     .news-card {
       background: var(--card); border: 1px solid var(--border); border-radius: 14px;
@@ -130,7 +144,7 @@
     .footer-links { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
     .footer-links a { color: var(--cyan); text-decoration: none; font-weight: 700; }
 
-    /* Cockpit Audio Dock (Hands-Free Driving/Hiking Controls) */
+    /* Cockpit Audio Dock (Hands-Free Driving/Walking/Hiking Controls) */
     .dock {
       position: fixed; bottom: 0; left: 0; right: 0; z-index: 100;
       background: rgba(11, 17, 30, 0.97); backdrop-filter: blur(16px);
@@ -159,7 +173,7 @@
       <div class="logo-badge">A</div>
       <div>
         <h1>APEX NEWS</h1>
-        <span>LIVE WORLD AUDIO &amp; VIDEO</span>
+        <span>LIVE WORLD AUDIO, VIDEO &amp; PODCASTS</span>
       </div>
     </div>
     <div class="header-actions">
@@ -188,9 +202,14 @@
     </select>
 
     <button id="videoOnlyBtn" class="pill-btn" onclick="toggleVideoFilter()">🎬 Video Only</button>
-    <button class="pill-btn" onclick="loadAllFeeds()">↻ Live</button>
+    <button class="pill-btn" onclick="refreshActiveContent()">↻ Live</button>
   </div>
 </header>
+
+<div class="mode-bar">
+  <button id="modeNewsBtn" class="mode-btn active" onclick="switchMode('NEWS')">📰 World News (Audio &amp; Video)</button>
+  <button id="modePodcastBtn" class="mode-btn" onclick="switchMode('PODCAST')">🎙️ Podcasts (Walk / Drive / Hike)</button>
+</div>
 
 <div class="live-strip">
   <div class="section-label"><span class="dot"></span> 24/7 LIVE AUDIO BROADCASTS</div>
@@ -199,7 +218,7 @@
 
 <section class="video-stage" id="videoStage" aria-live="polite">
   <div class="video-stage-head">
-    <span id="videoSourceLabel">🎬 RSS VIDEO COVERAGE</span>
+    <span id="videoSourceLabel">🎬 RSS MEDIA COVERAGE</span>
     <button class="video-close-btn" onclick="closeVideoStage()">✕ Close Video</button>
   </div>
   <video id="newsVideoPlayer" controls playsinline preload="metadata"></video>
@@ -213,7 +232,7 @@
 </main>
 
 <footer class="app-footer">
-  <div><strong>APEX MOBILITY SYSTEM</strong> • News Aggregator &amp; Live Audio/Video Briefing</div>
+  <div><strong>APEX MOBILITY SYSTEM</strong> • News Aggregator, Live Audio/Video &amp; RSS Podcasts</div>
   <div>Support: <a href="mailto:apexmobilitysystem@gmail.com" style="color: var(--cyan);">apexmobilitysystem@gmail.com</a></div>
   <div class="footer-links">
     <a href="./contact.html">Contact Us</a>
@@ -224,13 +243,14 @@
 
 <audio id="liveAudioPlayer" preload="none"></audio>
 <audio id="ttsFallbackAudio" preload="none"></audio>
+<audio id="podcastAudioPlayer" preload="none"></audio>
 
 <div class="dock">
   <div class="now-playing" id="nowPlaying">Ready — Tap Play Nonstop for hands-free world briefing</div>
   <div class="dock-buttons">
-    <button class="dock-btn" onclick="prevArticle()">⏮ Prev</button>
+    <button class="dock-btn" onclick="prevItem()">⏮ Prev</button>
     <button class="dock-btn play-main" id="playPauseBtn" onclick="togglePlay()">▶ Play Nonstop</button>
-    <button class="dock-btn" onclick="nextArticle()">Next ⏭</button>
+    <button class="dock-btn" onclick="nextItem()">Next ⏭</button>
   </div>
 </div>
 
@@ -243,6 +263,7 @@
   }
 
   const MAX_ARTICLE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+  const MAX_PODCAST_AGE_MS = 365 * 24 * 60 * 60 * 1000;
 
   // 1. Live 24/7 Direct Audio Streams
   const LIVE_RADIOS = [
@@ -252,7 +273,7 @@
     { name: "VOA Global News", url: "https://voa-28.akacast.akamaistream.net/7/54/322040/v1/ibb.akacast.akamaistream.net/voa-28" }
   ];
 
-  // 2. Global & Regional Newsroom RSS Feeds (includes native local feeds + global feeds)
+  // 2. Global & Regional Newsroom RSS Feeds
   const CHANNELS = [
     { id: "ALL", name: "🌐 All World", rss: null, srcLang: "en" },
     { id: "BBC", name: "BBC News", rss: "https://feeds.bbci.co.uk/news/world/rss.xml", srcLang: "en" },
@@ -276,6 +297,40 @@
     { id: "GNEWS", name: "Google News", rss: "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en", srcLang: "en" }
   ];
 
+  // 3. Podcast Stations / RSS Feeds (Ancient History, Mysteries, Deep Dives & Similar Shows)
+  // Add direct XML/RSS feed URLs to `rss` for 4biddenknowledge and Paul Wallis / 5th Kind whenever available.
+  const PODCAST_STATIONS = [
+    { id: "ALL_PODS", name: "🎙️ All Podcasts", rss: null, srcLang: "en" },
+    {
+      id: "4BK",
+      name: "4biddenknowledge (Billy Carson)",
+      rss: null,
+      homeUrl: "https://podcast.4biddenknowledge.ai/",
+      srcLang: "en"
+    },
+    {
+      id: "5TH_KIND",
+      name: "The 5th Kind (Paul Wallis)",
+      rss: null,
+      homeUrl: "https://www.paulanhonywallis.com/",
+      srcLang: "en"
+    },
+    {
+      id: "RABBIT_HOLE",
+      name: "Rabbit Hole Research",
+      rss: "https://rabbitholeresearch.org/api/feed.xml",
+      homeUrl: "https://rabbitholeresearch.org/",
+      srcLang: "en"
+    },
+    {
+      id: "CA_HAUNTS",
+      name: "California Haunts & Mysteries",
+      rss: "https://media.rss.com/californiahauntsradio/feed.xml",
+      homeUrl: "https://media.rss.com/californiahauntsradio/",
+      srcLang: "en"
+    }
+  ];
+
   // Language mapping for translation & TTS
   const LANG_META = {
     "en-US": { tl: "en", ttsCodes: ["en-US", "en"], label: "English" },
@@ -288,9 +343,17 @@
     "de-DE": { tl: "de", ttsCodes: ["de-DE", "de"], label: "Deutsch" }
   };
 
+  let appMode = "NEWS"; // "NEWS" or "PODCAST"
   let allArticles = [];
   let filteredArticles = [];
   let activeChannel = "ALL";
+
+  let allPodcasts = [];
+  let filteredPodcasts = [];
+  let activePodcastStation = "ALL_PODS";
+  let currentPodcastIndex = 0;
+  let isPlayingPodcast = false;
+
   let videoOnlyMode = false;
   let currentIndex = 0;
   let isPlayingTTS = false;
@@ -307,6 +370,7 @@
   const synth = window.speechSynthesis || null;
   const radioAudio = document.getElementById("liveAudioPlayer");
   const fallbackAudio = document.getElementById("ttsFallbackAudio");
+  const podcastAudio = document.getElementById("podcastAudioPlayer");
   const videoStage = document.getElementById("videoStage");
   const newsVideoPlayer = document.getElementById("newsVideoPlayer");
 
@@ -324,10 +388,35 @@
     renderChannelTabs();
     requestWakeLock();
     loadAllFeeds();
-    setInterval(loadAllFeeds, 300000);
+    loadAllPodcasts();
+    setInterval(() => {
+      loadAllFeeds();
+      loadAllPodcasts();
+    }, 300000);
   }
 
-  function extractVideoFromItem(item) {
+  function refreshActiveContent() {
+    if (appMode === "PODCAST") {
+      loadAllPodcasts();
+    } else {
+      loadAllFeeds();
+    }
+  }
+
+  function switchMode(mode) {
+    appMode = mode;
+    document.getElementById("modeNewsBtn").classList.toggle("active", mode === "NEWS");
+    document.getElementById("modePodcastBtn").classList.toggle("active", mode === "PODCAST");
+    renderChannelTabs();
+    if (mode === "PODCAST") {
+      applyPodcastFilter();
+    } else {
+      applyFilter();
+    }
+    updateDockUI();
+  }
+
+  function extractMediaFromItem(item) {
     const candidates = [];
     if (item.enclosure) {
       if (item.enclosure.link) candidates.push({ url: item.enclosure.link, type: item.enclosure.type || "" });
@@ -343,24 +432,33 @@
       });
     }
     const rawHtml = `${item.description || ""} ${item.content || ""}`;
-    const srcMatches = [...rawHtml.matchAll(/(?:src|href)=["']([^"']+\.(?:mp4|webm|m3u8)(?:\?[^"']*)?)["']/gi)];
-    srcMatches.forEach(match => {
-      if (match[1]) candidates.push({ url: match[1], type: "video/*" });
+    const mediaMatches = [...rawHtml.matchAll(/(?:src|href)=["']([^"']+\.(?:mp4|webm|m3u8|mp3|m4a|ogg)(?:\?[^"']*)?)["']/gi)];
+    mediaMatches.forEach(match => {
+      if (match[1]) candidates.push({ url: match[1], type: "" });
     });
+
+    let videoUrl = null;
+    let audioUrl = null;
 
     for (const c of candidates) {
       const cleanUrl = (c.url || "").trim();
+      if (!/^https?:\/\//i.test(cleanUrl)) continue;
       const lowerUrl = cleanUrl.toLowerCase();
       const lowerType = (c.type || "").toLowerCase();
-      const isVideo =
-        lowerType.includes("video") ||
-        lowerType.includes("mpegurl") ||
-        /\.(mp4|webm|m3u8)(\?|#|$)/i.test(lowerUrl);
-      if (isVideo && /^https?:\/\//i.test(cleanUrl)) {
-        return cleanUrl;
+
+      if (!videoUrl && (lowerType.includes("video") || lowerType.includes("mpegurl") || /\.(mp4|webm|m3u8)(\?|#|$)/i.test(lowerUrl))) {
+        videoUrl = cleanUrl;
+      }
+      if (!audioUrl && (lowerType.includes("audio") || /\.(mp3|m4a|aac|ogg|wav)(\?|#|$)/i.test(lowerUrl))) {
+        audioUrl = cleanUrl;
       }
     }
-    return null;
+
+    return { videoUrl, audioUrl };
+  }
+
+  function extractVideoFromItem(item) {
+    return extractMediaFromItem(item).videoUrl;
   }
 
   function renderRadios() {
@@ -374,6 +472,15 @@
 
   function renderChannelTabs() {
     const el = document.getElementById("channelTabs");
+    if (appMode === "PODCAST") {
+      el.innerHTML = PODCAST_STATIONS.map(s => `
+        <button class="ch-btn ${activePodcastStation === s.id ? 'active' : ''}" onclick="selectPodcastStation('${s.id}')">
+          ${s.name}
+        </button>
+      `).join("");
+      return;
+    }
+
     el.innerHTML = CHANNELS.map(c => `
       <button class="ch-btn ${activeChannel === c.id ? 'active' : ''}" onclick="selectChannel('${c.id}')">
         ${c.name}
@@ -381,7 +488,7 @@
     `).join("");
   }
 
-  async function fetchSingleRss(ch, rssUrl, now) {
+  async function fetchSingleRss(ch, rssUrl, now, maxAgeMs = MAX_ARTICLE_AGE_MS) {
     const api = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
     const res = await fetch(api);
     const data = await res.json();
@@ -397,6 +504,7 @@
           : ch.name;
         const cleanTitle = stripHtml(item.title);
         const cleanDesc = stripHtml(item.description || item.content || "") || cleanTitle;
+        const media = extractMediaFromItem(item);
         return {
           channelId: ch.id,
           channelName: ch.name,
@@ -404,14 +512,15 @@
           srcLang: ch.srcLang || "en",
           title: cleanTitle,
           desc: cleanDesc,
-          link: item.link,
-          videoUrl: extractVideoFromItem(item),
+          link: item.link || ch.homeUrl || "",
+          videoUrl: media.videoUrl,
+          audioUrl: media.audioUrl,
           pubDate,
           timeStr: formatTime(pubDate)
         };
       })
-      .filter(item => item.title && (now - item.pubDate) <= MAX_ARTICLE_AGE_MS)
-      .slice(0, 6);
+      .filter(item => item.title && (now - item.pubDate) <= maxAgeMs)
+      .slice(0, 8);
   }
 
   async function loadAllFeeds() {
@@ -419,15 +528,15 @@
     const now = Date.now();
     const promises = feedSources.map(async (ch) => {
       try {
-        let items = await fetchSingleRss(ch, ch.rss, now);
+        let items = await fetchSingleRss(ch, ch.rss, now, MAX_ARTICLE_AGE_MS);
         if (!items.length && ch.fallbackRss) {
-          items = await fetchSingleRss(ch, ch.fallbackRss, now);
+          items = await fetchSingleRss(ch, ch.fallbackRss, now, MAX_ARTICLE_AGE_MS);
         }
         return items;
       } catch (e) {
         if (ch.fallbackRss) {
           try {
-            return await fetchSingleRss(ch, ch.fallbackRss, now);
+            return await fetchSingleRss(ch, ch.fallbackRss, now, MAX_ARTICLE_AGE_MS);
           } catch (_) {}
         }
         console.warn("Feed skipped:", ch.name);
@@ -437,7 +546,135 @@
 
     const results = await Promise.all(promises);
     allArticles = results.flat().sort((a, b) => b.pubDate - a.pubDate);
-    applyFilter();
+    if (appMode === "NEWS") applyFilter();
+  }
+
+  async function loadAllPodcasts() {
+    const podSources = PODCAST_STATIONS.filter(s => s.rss);
+    const now = Date.now();
+    const promises = podSources.map(async (st) => {
+      try {
+        return await fetchSingleRss(st, st.rss, now, MAX_PODCAST_AGE_MS);
+      } catch (e) {
+        console.warn("Podcast feed skipped:", st.name);
+      }
+      return [];
+    });
+
+    const results = await Promise.all(promises);
+    allPodcasts = results.flat().sort((a, b) => b.pubDate - a.pubDate);
+    if (appMode === "PODCAST") applyPodcastFilter();
+  }
+
+  function selectPodcastStation(id) {
+    activePodcastStation = id;
+    currentPodcastIndex = 0;
+    renderChannelTabs();
+    applyPodcastFilter();
+    if (isPlayingPodcast) playPodcastAt(0);
+  }
+
+  function applyPodcastFilter() {
+    filteredPodcasts = activePodcastStation === "ALL_PODS"
+      ? allPodcasts
+      : allPodcasts.filter(p => p.channelId === activePodcastStation);
+    if (videoOnlyMode) {
+      filteredPodcasts = filteredPodcasts.filter(p => Boolean(p.videoUrl));
+    }
+    if (currentPodcastIndex >= filteredPodcasts.length) currentPodcastIndex = 0;
+    renderPodcastFeed();
+  }
+
+  function renderPodcastFeed() {
+    const container = document.getElementById("newsFeed");
+    const stationObj = PODCAST_STATIONS.find(s => s.id === activePodcastStation);
+
+    if (!filteredPodcasts.length) {
+      const hint = stationObj && stationObj.homeUrl
+        ? ` No direct RSS XML configured yet for ${stationObj.name}—visit <a href="${stationObj.homeUrl}" target="_blank" rel="noopener" style="color:var(--cyan);">${stationObj.homeUrl}</a> to copy its RSS XML link, or tap 🎙️ All Podcasts.`
+        : ` Loading real-time podcast episodes... Tap ↻ Live to refresh.`;
+      container.innerHTML = `<div class="status-msg">${hint}</div>`;
+      return;
+    }
+
+    container.innerHTML = filteredPodcasts.map((pod, idx) => {
+      const isPlaying = isPlayingPodcast && idx === currentPodcastIndex;
+      const isWatching = activeVideoIndex === idx;
+      const hasAudio = Boolean(pod.audioUrl);
+      const videoBadge = pod.videoUrl
+        ? `<button class="watch-btn" onclick="event.stopPropagation(); playVideoAt(${idx})">${isWatching ? '⏹ Watching Video' : '🎬 Watch Video'}</button>`
+        : "";
+      const actionLabel = isPlaying
+        ? '🔊 Playing Episode...'
+        : hasAudio
+          ? '▶ Tap to Play Episode'
+          : '🔊 Tap to Listen (Briefing / Summary)';
+
+      return `
+        <article class="news-card ${isPlaying || isWatching ? 'speaking' : ''}" id="card-${idx}" onclick="playPodcastAt(${idx})">
+          <div class="card-meta">
+            <span>Podcast: ${pod.sourceLabel}</span>
+            <span class="time">${pod.timeStr}</span>
+          </div>
+          <div class="card-title">${pod.title}</div>
+          <div class="card-desc">${pod.desc}</div>
+          <div class="card-actions">
+            <div class="action-left">
+              <span class="listen-tag">${actionLabel}</span>
+              ${videoBadge}
+            </div>
+            ${pod.link ? `<a class="ext-link" href="${pod.link}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Show Page ↗</a>` : ""}
+          </div>
+        </article>
+      `;
+    }).join("");
+  }
+
+  function stopPodcastAudio() {
+    try {
+      podcastAudio.pause();
+      podcastAudio.removeAttribute("src");
+      podcastAudio.load();
+    } catch (e) {}
+    isPlayingPodcast = false;
+  }
+
+  function playPodcastAt(index) {
+    const pod = filteredPodcasts[index];
+    if (!pod) return;
+    stopAllSpeech();
+    stopRadio();
+    stopPodcastAudio();
+    if (activeVideoIndex !== -1) closeVideoStage();
+
+    isPlayingTTS = false;
+    currentPodcastIndex = index;
+    isPlayingPodcast = true;
+
+    const rate = parseFloat(document.getElementById("rateSelect").value) || 0.80;
+
+    if (pod.audioUrl) {
+      podcastAudio.src = pod.audioUrl;
+      podcastAudio.playbackRate = rate;
+      podcastAudio.onended = () => {
+        if (!isPlayingPodcast || !filteredPodcasts.length) return;
+        const nextIdx = (currentPodcastIndex + 1) % filteredPodcasts.length;
+        playPodcastAt(nextIdx);
+      };
+      podcastAudio.play().catch(() => {
+        document.getElementById("nowPlaying").textContent = `🎙️ Tap again to play episode: ${pod.title}`;
+      });
+      document.getElementById("playPauseBtn").textContent = "⏸ Pause";
+      document.getElementById("nowPlaying").textContent = `🎙️ [${index + 1}/${filteredPodcasts.length}] ${pod.channelName}: ${pod.title}`;
+      renderPodcastFeed();
+      scrollToCard(index);
+      updateMediaSession(pod, null);
+    } else {
+      // Fallback to spoken summary if episode has no direct audio enclosure
+      isPlayingPodcast = false;
+      isPlayingTTS = true;
+      speakCustomItem(pod, index, true);
+    }
   }
 
   function selectChannel(id) {
@@ -451,9 +688,14 @@
   function toggleVideoFilter() {
     videoOnlyMode = !videoOnlyMode;
     currentIndex = 0;
+    currentPodcastIndex = 0;
     const btn = document.getElementById("videoOnlyBtn");
     btn.classList.toggle("active", videoOnlyMode);
-    applyFilter();
+    if (appMode === "PODCAST") {
+      applyPodcastFilter();
+    } else {
+      applyFilter();
+    }
   }
 
   function applyFilter() {
@@ -468,6 +710,11 @@
   }
 
   function renderFeed() {
+    if (appMode === "PODCAST") {
+      renderPodcastFeed();
+      return;
+    }
+
     const container = document.getElementById("newsFeed");
     const targetLang = document.getElementById("langSelect").value;
     if (!filteredArticles.length) {
@@ -506,12 +753,18 @@
   }
 
   function playVideoAt(index) {
-    const art = filteredArticles[index];
+    const list = appMode === "PODCAST" ? filteredPodcasts : filteredArticles;
+    const art = list[index];
     if (!art || !art.videoUrl) return;
     stopAllSpeech();
     stopRadio();
+    stopPodcastAudio();
     isPlayingTTS = false;
-    currentIndex = index;
+    if (appMode === "PODCAST") {
+      currentPodcastIndex = index;
+    } else {
+      currentIndex = index;
+    }
     activeVideoIndex = index;
     updateDockUI();
 
@@ -743,6 +996,25 @@
   function togglePlay() {
     stopRadio();
     if (activeVideoIndex !== -1) closeVideoStage();
+
+    if (appMode === "PODCAST") {
+      if (!filteredPodcasts.length) {
+        document.getElementById("nowPlaying").textContent = "Loading podcasts... tap 🎙️ All Podcasts or ↻ Live.";
+        loadAllPodcasts();
+        return;
+      }
+      if (isPlayingPodcast || isPlayingTTS) {
+        stopPodcastAudio();
+        stopAllSpeech();
+        isPlayingTTS = false;
+        updateDockUI();
+        renderPodcastFeed();
+      } else {
+        playPodcastAt(currentPodcastIndex);
+      }
+      return;
+    }
+
     if (!filteredArticles.length) {
       document.getElementById("nowPlaying").textContent = "Loading headlines... tap Play Nonstop in a moment.";
       loadAllFeeds();
@@ -761,6 +1033,7 @@
 
   function playAt(index) {
     stopRadio();
+    stopPodcastAudio();
     if (activeVideoIndex !== -1) closeVideoStage();
     if (!filteredArticles.length) return;
     currentIndex = index;
@@ -768,30 +1041,25 @@
     speakCurrent(true);
   }
 
-  async function speakCurrent(shouldScroll = true) {
-    if (!filteredArticles.length) return;
-    if (currentIndex >= filteredArticles.length) currentIndex = 0;
-
+  async function speakCustomItem(item, idx, shouldScroll = true) {
     stopAllSpeech();
     const session = playSessionId;
-
-    const art = filteredArticles[currentIndex];
     const lang = document.getElementById("langSelect").value;
     const rate = parseFloat(document.getElementById("rateSelect").value) || 0.80;
     const meta = LANG_META[lang] || { label: lang, ttsCodes: ["en-US", "en"] };
 
     document.getElementById("playPauseBtn").textContent = "⏸ Pause Audio";
-    document.getElementById("nowPlaying").textContent = `🌐 Preparing ${meta.label} briefing...`;
+    document.getElementById("nowPlaying").textContent = `🌐 Preparing ${meta.label} audio...`;
 
-    const localized = await getLocalizedArticle(art, lang);
+    const localized = await getLocalizedArticle(item, lang);
     if (!isPlayingTTS || session !== playSessionId) return;
 
     renderFeed();
-    if (shouldScroll) scrollToCurrent();
+    if (shouldScroll) scrollToCard(idx);
     updateDockUI(localized);
-    updateMediaSession(art, localized);
+    updateMediaSession(item, localized);
 
-    const textToRead = buildSpokenText(art.channelName, localized.title, localized.desc, lang);
+    const textToRead = buildSpokenText(item.channelName, localized.title, localized.desc, lang);
     const nativeVoice = synth ? findNativeVoice(lang) : null;
 
     if (synth && nativeVoice) {
@@ -825,7 +1093,12 @@
       utter.onend = () => {
         clearTimeout(startGuard);
         if (!isPlayingTTS || session !== playSessionId || fallbackTriggered) return;
-        safeAdvanceStory(session, localized);
+        if (appMode === "PODCAST" && filteredPodcasts.length) {
+          currentPodcastIndex = (currentPodcastIndex + 1) % filteredPodcasts.length;
+          playPodcastAt(currentPodcastIndex);
+        } else {
+          safeAdvanceStory(session, localized);
+        }
       };
 
       utter.onerror = (e) => {
@@ -848,16 +1121,46 @@
     }
   }
 
-  function nextArticle() {
+  async function speakCurrent(shouldScroll = true) {
     if (!filteredArticles.length) return;
-    currentIndex = (currentIndex + 1) % filteredArticles.length;
-    if (isPlayingTTS) speakCurrent(true); else { renderFeed(); scrollToCurrent(); }
+    if (currentIndex >= filteredArticles.length) currentIndex = 0;
+    await speakCustomItem(filteredArticles[currentIndex], currentIndex, shouldScroll);
   }
 
-  function prevArticle() {
+  function nextItem() {
+    if (appMode === "PODCAST") {
+      if (!filteredPodcasts.length) return;
+      currentPodcastIndex = (currentPodcastIndex + 1) % filteredPodcasts.length;
+      if (isPlayingPodcast || isPlayingTTS) {
+        playPodcastAt(currentPodcastIndex);
+      } else {
+        renderPodcastFeed();
+        scrollToCard(currentPodcastIndex);
+      }
+      return;
+    }
+
+    if (!filteredArticles.length) return;
+    currentIndex = (currentIndex + 1) % filteredArticles.length;
+    if (isPlayingTTS) speakCurrent(true); else { renderFeed(); scrollToCard(currentIndex); }
+  }
+
+  function prevItem() {
+    if (appMode === "PODCAST") {
+      if (!filteredPodcasts.length) return;
+      currentPodcastIndex = (currentPodcastIndex - 1 + filteredPodcasts.length) % filteredPodcasts.length;
+      if (isPlayingPodcast || isPlayingTTS) {
+        playPodcastAt(currentPodcastIndex);
+      } else {
+        renderPodcastFeed();
+        scrollToCard(currentPodcastIndex);
+      }
+      return;
+    }
+
     if (!filteredArticles.length) return;
     currentIndex = (currentIndex - 1 + filteredArticles.length) % filteredArticles.length;
-    if (isPlayingTTS) speakCurrent(true); else { renderFeed(); scrollToCurrent(); }
+    if (isPlayingTTS) speakCurrent(true); else { renderFeed(); scrollToCard(currentIndex); }
   }
 
   function changeLanguage() {
@@ -866,6 +1169,11 @@
   }
 
   function updateRate() {
+    const rate = parseFloat(document.getElementById("rateSelect").value) || 0.80;
+    if (isPlayingPodcast) {
+      podcastAudio.playbackRate = rate;
+      return;
+    }
     if (isPlayingTTS) speakCurrent(false);
   }
 
@@ -874,6 +1182,7 @@
       stopAllSpeech();
       isPlayingTTS = false;
     }
+    stopPodcastAudio();
     if (activeVideoIndex !== -1) closeVideoStage();
     if (activeRadioIndex === index) {
       stopRadio();
@@ -898,6 +1207,25 @@
   function updateDockUI(localized) {
     const btn = document.getElementById("playPauseBtn");
     const np = document.getElementById("nowPlaying");
+
+    if (appMode === "PODCAST") {
+      const pod = filteredPodcasts[currentPodcastIndex];
+      if (isPlayingPodcast && pod) {
+        btn.textContent = "⏸ Pause";
+        np.textContent = `🎙️ [${currentPodcastIndex + 1}/${filteredPodcasts.length}] ${pod.channelName}: ${pod.title}`;
+        return;
+      }
+      if (isPlayingTTS && pod) {
+        const title = localized ? localized.title : pod.title;
+        btn.textContent = "⏸ Pause Audio";
+        np.textContent = `🔊 [${currentPodcastIndex + 1}/${filteredPodcasts.length}] ${pod.channelName}: ${title}`;
+        return;
+      }
+      btn.textContent = "▶ Play Nonstop";
+      np.textContent = "Podcasts Ready — Tap an episode or Play Nonstop for walking, driving & hiking";
+      return;
+    }
+
     const art = filteredArticles[currentIndex];
     if (isPlayingTTS && art) {
       const title = localized ? localized.title : art.title;
@@ -912,8 +1240,8 @@
     }
   }
 
-  function scrollToCurrent() {
-    const card = document.getElementById(`card-${currentIndex}`);
+  function scrollToCard(idx) {
+    const card = document.getElementById(`card-${idx}`);
     if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
@@ -922,16 +1250,28 @@
       navigator.mediaSession.metadata = new MediaMetadata({
         title: localized ? localized.title : art.title,
         artist: `${art.channelName} • APEX News`,
-        album: "Live World Audio & Video News",
+        album: appMode === "PODCAST" ? "APEX Podcasts" : "Live World Audio & Video News",
         artwork: [
           { src: "./192x192.png", sizes: "192x192", type: "image/png" },
           { src: "./512x512.png", sizes: "512x512", type: "image/png" }
         ]
       });
-      navigator.mediaSession.setActionHandler("play", () => { isPlayingTTS = true; speakCurrent(true); });
-      navigator.mediaSession.setActionHandler("pause", () => { isPlayingTTS = false; stopAllSpeech(); updateDockUI(); });
-      navigator.mediaSession.setActionHandler("previoustrack", prevArticle);
-      navigator.mediaSession.setActionHandler("nexttrack", nextArticle);
+      navigator.mediaSession.setActionHandler("play", () => {
+        if (appMode === "PODCAST") {
+          playPodcastAt(currentPodcastIndex);
+        } else {
+          isPlayingTTS = true;
+          speakCurrent(true);
+        }
+      });
+      navigator.mediaSession.setActionHandler("pause", () => {
+        isPlayingTTS = false;
+        stopAllSpeech();
+        stopPodcastAudio();
+        updateDockUI();
+      });
+      navigator.mediaSession.setActionHandler("previoustrack", prevItem);
+      navigator.mediaSession.setActionHandler("nexttrack", nextItem);
     }
   }
 
