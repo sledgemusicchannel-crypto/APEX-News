@@ -358,6 +358,7 @@
   let fallbackTimer = null;
   let activeUtterance = null;
   let lastAdvanceTs = 0;
+  let translateGeneration = 0;
 
   const translationCache = new Map();
   const synth = window.speechSynthesis || null;
@@ -369,7 +370,11 @@
 
   function loadVoices() {
     if (!synth) return;
-    availableVoices = synth.getVoices();
+    try {
+      availableVoices = synth.getVoices() || [];
+    } catch (_) {
+      availableVoices = [];
+    }
   }
   loadVoices();
   if (synth && synth.onvoiceschanged !== undefined) {
@@ -532,7 +537,7 @@
 
   async function fetchXmlFallbackItems(rssUrl) {
     const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(rssUrl)}`;
-    const res = await fetch(proxyUrl);
+    const res = await fetchWithTimeout(proxyUrl, 6000);
     if (!res.ok) return [];
     const xmlText = await res.text();
     const doc = new DOMParser().parseFromString(xmlText, "application/xml");
@@ -566,7 +571,7 @@
   async function fetchSingleRss(ch, rssUrl, now, maxAgeMs = MAX_ARTICLE_AGE_MS) {
     try {
       const api = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
-      const res = await fetch(api);
+      const res = await fetchWithTimeout(api, 6000);
       const data = await res.json();
       if (data.status === "ok" && Array.isArray(data.items) && data.items.length) {
         return normalizeFeedItems(ch, data.items, now, maxAgeMs);
@@ -626,21 +631,37 @@
   }
 
   async function localizeListAndRefresh(items, targetLang) {
-    const meta = LANG_META[targetLang] || { tl: "en" };
+    const gen = ++translateGeneration;
+    const meta = LANG_META[targetLang] || { tl: "en", label: targetLang };
     if (!items.length) return;
+
     const toTranslate = items.filter(item => {
       const srcTl = (item.srcLang || "en").split("-")[0];
       return srcTl !== meta.tl && !translationCache.has(`${item.uid}::${targetLang}`);
     });
+
     if (!toTranslate.length) {
       renderFeed();
+      updateDockUI();
       return;
     }
-    const batchSize = 6;
+
+    const np = document.getElementById("nowPlaying");
+    if (np && !isPlayingPodcast && !isPlayingTTS) {
+      np.textContent = `🌐 Translating to ${meta.label}...`;
+    }
+
+    const batchSize = 5;
     for (let i = 0; i < toTranslate.length; i += batchSize) {
+      if (gen !== translateGeneration) return;
       const chunk = toTranslate.slice(i, i + batchSize);
       await Promise.all(chunk.map(item => getLocalizedItem(item, targetLang)));
+      if (gen !== translateGeneration) return;
       renderFeed();
+      updateDockUI();
+    }
+
+    if (np && !isPlayingPodcast && !isPlayingTTS) {
       updateDockUI();
     }
   }
@@ -717,6 +738,8 @@
 
   function stopPodcastAudio() {
     try {
+      podcastAudio.onended = null;
+      podcastAudio.onerror = null;
       podcastAudio.pause();
       podcastAudio.removeAttribute("src");
       podcastAudio.load();
@@ -743,22 +766,30 @@
 
     if (pod.audioUrl) {
       isPlayingPodcast = true;
+      let streamStarted = false;
+
+      const fallbackToVoiceBriefing = () => {
+        if (streamStarted) return;
+        stopPodcastAudio();
+        isPlayingTTS = true;
+        speakCustomItem(pod, index, true);
+      };
+
+      podcastAudio.onplaying = () => {
+        streamStarted = true;
+      };
       podcastAudio.onended = () => {
         if (!isPlayingPodcast || !filteredPodcasts.length) return;
         const nextIdx = (currentPodcastIndex + 1) % filteredPodcasts.length;
         playPodcastAt(nextIdx);
       };
       podcastAudio.onerror = () => {
-        stopPodcastAudio();
-        isPlayingTTS = true;
-        speakCustomItem(pod, index, true);
+        fallbackToVoiceBriefing();
       };
       podcastAudio.src = pod.audioUrl;
       podcastAudio.playbackRate = rate;
       podcastAudio.play().catch(() => {
-        stopPodcastAudio();
-        isPlayingTTS = true;
-        speakCustomItem(pod, index, true);
+        fallbackToVoiceBriefing();
       });
       document.getElementById("playPauseBtn").textContent = "⏸ Pause";
       document.getElementById("nowPlaying").textContent = `🎙️ [${index + 1}/${filteredPodcasts.length}] ${pod.channelName}: ${localized.title}`;
@@ -898,10 +929,14 @@
   async function translateSingleString(txt, sourceLang, targetTl) {
     const clean = (txt || "").trim();
     if (!clean) return "";
+    const sl = (sourceLang || "auto").split("-")[0];
+    const tl = (targetTl || "en").split("-")[0];
+    const sliced = clean.slice(0, 450);
 
+    // 1. Google Translate public endpoint
     try {
-      const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sourceLang)}&tl=${encodeURIComponent(targetTl)}&dt=t&q=${encodeURIComponent(clean.slice(0, 500))}`;
-      const r = await fetchWithTimeout(gUrl, 4500);
+      const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(targetTl)}&dt=t&q=${encodeURIComponent(sliced)}`;
+      const r = await fetchWithTimeout(gUrl, 4000);
       if (r.ok) {
         const data = await r.json();
         if (Array.isArray(data) && Array.isArray(data[0])) {
@@ -911,14 +946,42 @@
       }
     } catch (_) {}
 
+    // 2. Google Translate clients5 endpoint
     try {
-      const mUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 450))}&langpair=${encodeURIComponent(sourceLang)}|${encodeURIComponent(targetTl)}`;
+      const g5Url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(sliced)}`;
+      const r5 = await fetchWithTimeout(g5Url, 4000);
+      if (r5.ok) {
+        const d5 = await r5.json();
+        if (Array.isArray(d5)) {
+          const first = Array.isArray(d5[0]) ? d5[0][0] : d5[0];
+          if (typeof first === "string" && first.trim()) return first.trim();
+        } else if (d5 && typeof d5.translation === "string" && d5.translation.trim()) {
+          return d5.translation.trim();
+        }
+      }
+    } catch (_) {}
+
+    // 3. MyMemory endpoint
+    try {
+      const mUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(sliced)}&langpair=${encodeURIComponent(sl === "auto" ? "en" : sl)}|${encodeURIComponent(tl)}`;
       const r2 = await fetchWithTimeout(mUrl, 4500);
       if (r2.ok) {
         const d2 = await r2.json();
         const translated = d2 && d2.responseData && d2.responseData.translatedText;
         if (translated && !/MYMEMORY WARNING/i.test(translated)) {
           return translated.trim();
+        }
+      }
+    } catch (_) {}
+
+    // 4. Lingva fallback
+    try {
+      const lUrl = `https://lingva.ml/api/v1/${encodeURIComponent(sl === "auto" ? "en" : sl)}/${encodeURIComponent(tl)}/${encodeURIComponent(sliced)}`;
+      const r3 = await fetchWithTimeout(lUrl, 4500);
+      if (r3.ok) {
+        const d3 = await r3.json();
+        if (d3 && typeof d3.translation === "string" && d3.translation.trim()) {
+          return d3.translation.trim();
         }
       }
     } catch (_) {}
@@ -939,8 +1002,8 @@
     }
 
     const [tTitle, tDesc] = await Promise.all([
-      translateSingleString(item.title, srcTl || "auto", meta.tl),
-      translateSingleString(item.desc, srcTl || "auto", meta.tl)
+      translateSingleString(item.title, srcTl || "auto", targetLang),
+      translateSingleString(item.desc, srcTl || "auto", targetLang)
     ]);
 
     const localized = {
@@ -957,9 +1020,10 @@
     const full = targetLang.toLowerCase();
     const base = full.split("-")[0];
 
-    let voice = availableVoices.find(v => v.lang.toLowerCase().replace("_", "-") === full);
+    let voice = availableVoices.find(v => v.lang && v.lang.toLowerCase().replace("_", "-") === full);
     if (!voice) {
       voice = availableVoices.find(v => {
+        if (!v.lang) return false;
         const l = v.lang.toLowerCase().replace("_", "-");
         if (base === "zh") {
           return l.startsWith("zh") || l.includes("cmn") || l.includes("yue");
@@ -1035,7 +1099,7 @@
         if (!anyAudioPlayed) {
           isPlayingTTS = false;
           document.getElementById("playPauseBtn").textContent = "▶ Play Nonstop";
-          document.getElementById("nowPlaying").textContent = "Audio voice unavailable in this browser — tap a card or use 24/7 Live Radio above";
+          document.getElementById("nowPlaying").textContent = "Voice audio unavailable on this device — tap Full Story ↗ or 24/7 Live Radio";
           renderFeed();
           return;
         }
@@ -1058,7 +1122,7 @@
 
       fallbackTimer = setTimeout(() => {
         playChunkWithUrls(urls, urlIdx + 1);
-      }, 7000);
+      }, 6500);
 
       fallbackAudio.onplaying = () => {
         anyAudioPlayed = true;
@@ -1187,7 +1251,7 @@
     const textToRead = buildSpokenText(item.channelName, localized.title, localized.desc, lang);
     const nativeVoice = synth ? findNativeVoice(lang) : null;
 
-    if (synth && nativeVoice) {
+    if (synth) {
       let started = false;
       let fallbackTriggered = false;
 
@@ -1199,15 +1263,15 @@
 
       const utter = new SpeechSynthesisUtterance(textToRead);
       activeUtterance = utter;
-      utter.voice = nativeVoice;
-      utter.lang = nativeVoice.lang;
+      if (nativeVoice) utter.voice = nativeVoice;
+      utter.lang = nativeVoice && nativeVoice.lang ? nativeVoice.lang : lang;
       utter.rate = rate;
 
       const startGuard = setTimeout(() => {
         if (!started && isPlayingTTS && session === playSessionId) {
           triggerFallbackOnce();
         }
-      }, 2500);
+      }, 2200);
 
       utter.onstart = () => {
         if (session !== playSessionId) return;
@@ -1302,6 +1366,9 @@
       } else {
         speakCurrent(false);
       }
+    } else if (isPlayingPodcast && appMode === "PODCAST" && filteredPodcasts[currentPodcastIndex]) {
+      const localized = await getLocalizedItem(filteredPodcasts[currentPodcastIndex], lang);
+      updateDockUI(localized);
     }
   }
 
