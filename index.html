@@ -178,7 +178,7 @@
     </div>
     <div class="header-actions">
       <a href="./contact.html" class="pill-btn">Contact Us</a>
-      <button id="wakeBtn" class="pill-btn active" onclick="toggleWakeLock()">🚗 Drive Lock: ON</button>
+      <button type="button" id="wakeBtn" class="pill-btn active" onclick="toggleWakeLock()">🚗 Drive Lock: ON</button>
     </div>
   </div>
 
@@ -201,14 +201,14 @@
       <option value="1.05">1.05x Brisk</option>
     </select>
 
-    <button id="videoOnlyBtn" class="pill-btn" onclick="toggleVideoFilter()">🎬 Video Only</button>
-    <button class="pill-btn" onclick="refreshActiveContent()">↻ Live</button>
+    <button type="button" id="videoOnlyBtn" class="pill-btn" onclick="toggleVideoFilter()">🎬 Video Only</button>
+    <button type="button" id="liveRefreshBtn" class="pill-btn" onclick="refreshActiveContent()">↻ Live</button>
   </div>
 </header>
 
 <div class="mode-bar">
-  <button id="modeNewsBtn" class="mode-btn active" onclick="switchMode('NEWS')">📰 World News (Audio &amp; Video)</button>
-  <button id="modePodcastBtn" class="mode-btn" onclick="switchMode('PODCAST')">🎙️ Podcasts (Walk / Drive / Hike)</button>
+  <button type="button" id="modeNewsBtn" class="mode-btn active" onclick="switchMode('NEWS')">📰 World News (Audio &amp; Video)</button>
+  <button type="button" id="modePodcastBtn" class="mode-btn" onclick="switchMode('PODCAST')">🎙️ Podcasts (Walk / Drive / Hike)</button>
 </div>
 
 <div class="live-strip">
@@ -219,7 +219,7 @@
 <section class="video-stage" id="videoStage" aria-live="polite">
   <div class="video-stage-head">
     <span id="videoSourceLabel">🎬 RSS MEDIA COVERAGE</span>
-    <button class="video-close-btn" onclick="closeVideoStage()">✕ Close Video</button>
+    <button type="button" class="video-close-btn" onclick="closeVideoStage()">✕ Close Video</button>
   </div>
   <video id="newsVideoPlayer" controls playsinline preload="metadata"></video>
   <div class="video-caption" id="videoCaption"></div>
@@ -248,9 +248,9 @@
 <div class="dock">
   <div class="now-playing" id="nowPlaying">Ready — Tap Play Nonstop for hands-free world briefing</div>
   <div class="dock-buttons">
-    <button class="dock-btn" onclick="prevItem()">⏮ Prev</button>
-    <button class="dock-btn play-main" id="playPauseBtn" onclick="togglePlay()">▶ Play Nonstop</button>
-    <button class="dock-btn" onclick="nextItem()">Next ⏭</button>
+    <button type="button" class="dock-btn" onclick="prevItem()">⏮ Prev</button>
+    <button type="button" class="dock-btn play-main" id="playPauseBtn" onclick="togglePlay()">▶ Play Nonstop</button>
+    <button type="button" class="dock-btn" onclick="nextItem()">Next ⏭</button>
   </div>
 </div>
 
@@ -298,8 +298,6 @@
   ];
 
   // 3. Real-Time Podcast Stations / RSS Feeds
-  // When a show has a direct public RSS XML URL, set `rss` to that XML URL.
-  // Otherwise set `homeUrl` so users can open the official show page without broken/NXDOMAIN links.
   const PODCAST_STATIONS = [
     { id: "ALL_PODS", name: "🎙️ All Podcasts", rss: null, srcLang: "en" },
     { id: "NPR_NEWS_NOW", name: "NPR News Now", rss: "https://feeds.npr.org/500005/podcast.xml", homeUrl: "https://www.npr.org/podcasts/500005/npr-news-now", srcLang: "en" },
@@ -379,6 +377,14 @@
   }
 
   function init() {
+    const liveBtn = document.getElementById("liveRefreshBtn");
+    if (liveBtn) {
+      liveBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        refreshActiveContent();
+      });
+    }
     renderRadios();
     renderChannelTabs();
     requestWakeLock();
@@ -390,11 +396,23 @@
     }, 300000);
   }
 
-  function refreshActiveContent() {
-    if (appMode === "PODCAST") {
-      loadAllPodcasts();
-    } else {
-      loadAllFeeds();
+  async function refreshActiveContent() {
+    const liveBtn = document.getElementById("liveRefreshBtn");
+    if (liveBtn) {
+      liveBtn.textContent = "↻ Syncing...";
+      liveBtn.classList.add("active");
+    }
+    try {
+      if (appMode === "PODCAST") {
+        await loadAllPodcasts();
+      } else {
+        await loadAllFeeds();
+      }
+    } finally {
+      if (liveBtn) {
+        liveBtn.textContent = "↻ Live";
+        liveBtn.classList.remove("active");
+      }
     }
   }
 
@@ -456,7 +474,7 @@
   function renderRadios() {
     const el = document.getElementById("radioList");
     el.innerHTML = LIVE_RADIOS.map((r, i) => `
-      <button class="radio-chip ${activeRadioIndex === i ? 'playing' : ''}" onclick="toggleRadio(${i})">
+      <button type="button" class="radio-chip ${activeRadioIndex === i ? 'playing' : ''}" onclick="toggleRadio(${i})">
         ${activeRadioIndex === i ? '⏹' : '📻'} ${r.name}
       </button>
     `).join("");
@@ -466,7 +484,7 @@
     const el = document.getElementById("channelTabs");
     if (appMode === "PODCAST") {
       el.innerHTML = PODCAST_STATIONS.map(s => `
-        <button class="ch-btn ${activePodcastStation === s.id ? 'active' : ''}" onclick="selectPodcastStation('${s.id}')">
+        <button type="button" class="ch-btn ${activePodcastStation === s.id ? 'active' : ''}" onclick="selectPodcastStation('${s.id}')">
           ${s.name}
         </button>
       `).join("");
@@ -474,7 +492,7 @@
     }
 
     el.innerHTML = CHANNELS.map(c => `
-      <button class="ch-btn ${activeChannel === c.id ? 'active' : ''}" onclick="selectChannel('${c.id}')">
+      <button type="button" class="ch-btn ${activeChannel === c.id ? 'active' : ''}" onclick="selectChannel('${c.id}')">
         ${c.name}
       </button>
     `).join("");
@@ -584,7 +602,6 @@
     const results = await Promise.all(promises);
     allArticles = results.flat().sort((a, b) => b.pubDate - a.pubDate);
     if (appMode === "NEWS") {
-      await localizeVisibleBatch(allArticles.slice(0, 12));
       applyFilter();
     }
   }
@@ -604,15 +621,28 @@
     const results = await Promise.all(promises);
     allPodcasts = results.flat().sort((a, b) => b.pubDate - a.pubDate);
     if (appMode === "PODCAST") {
-      await localizeVisibleBatch(allPodcasts.slice(0, 12));
       applyPodcastFilter();
     }
   }
 
-  async function localizeVisibleBatch(items) {
-    const lang = document.getElementById("langSelect").value;
-    if (!items.length || lang === "en-US") return;
-    await Promise.all(items.map(item => getLocalizedItem(item, lang)));
+  async function localizeListAndRefresh(items, targetLang) {
+    const meta = LANG_META[targetLang] || { tl: "en" };
+    if (!items.length) return;
+    const toTranslate = items.filter(item => {
+      const srcTl = (item.srcLang || "en").split("-")[0];
+      return srcTl !== meta.tl && !translationCache.has(`${item.uid}::${targetLang}`);
+    });
+    if (!toTranslate.length) {
+      renderFeed();
+      return;
+    }
+    const batchSize = 6;
+    for (let i = 0; i < toTranslate.length; i += batchSize) {
+      const chunk = toTranslate.slice(i, i + batchSize);
+      await Promise.all(chunk.map(item => getLocalizedItem(item, targetLang)));
+      renderFeed();
+      updateDockUI();
+    }
   }
 
   function selectPodcastStation(id) {
@@ -632,6 +662,8 @@
     }
     if (currentPodcastIndex >= filteredPodcasts.length) currentPodcastIndex = 0;
     renderPodcastFeed();
+    const lang = document.getElementById("langSelect").value;
+    localizeListAndRefresh(filteredPodcasts, lang);
   }
 
   function renderPodcastFeed() {
@@ -655,7 +687,7 @@
       const isWatching = activeVideoIndex === idx;
       const hasAudio = Boolean(pod.audioUrl);
       const videoBadge = pod.videoUrl
-        ? `<button class="watch-btn" onclick="event.stopPropagation(); playVideoAt(${idx})">${isWatching ? '⏹ Watching Video' : '🎬 Watch Video'}</button>`
+        ? `<button type="button" class="watch-btn" onclick="event.stopPropagation(); playVideoAt(${idx})">${isWatching ? '⏹ Watching Video' : '🎬 Watch Video'}</button>`
         : "";
       const actionLabel = isPlaying
         ? '🔊 Playing Episode...'
@@ -767,6 +799,8 @@
     }
     if (currentIndex >= filteredArticles.length) currentIndex = 0;
     renderFeed();
+    const lang = document.getElementById("langSelect").value;
+    localizeListAndRefresh(filteredArticles, lang);
   }
 
   function renderFeed() {
@@ -790,7 +824,7 @@
       const isSpeaking = isPlayingTTS && idx === currentIndex;
       const isWatching = activeVideoIndex === idx;
       const videoBadge = art.videoUrl
-        ? `<button class="watch-btn" onclick="event.stopPropagation(); playVideoAt(${idx})">${isWatching ? '⏹ Watching Video' : '🎬 Watch Video'}</button>`
+        ? `<button type="button" class="watch-btn" onclick="event.stopPropagation(); playVideoAt(${idx})">${isWatching ? '⏹ Watching Video' : '🎬 Watch Video'}</button>`
         : "";
       return `
         <article class="news-card ${isSpeaking || isWatching ? 'speaking' : ''}" id="card-${idx}" onclick="playAt(${idx})">
@@ -851,13 +885,23 @@
     renderFeed();
   }
 
+  async function fetchWithTimeout(url, timeoutMs = 4500) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function translateSingleString(txt, sourceLang, targetTl) {
     const clean = (txt || "").trim();
     if (!clean) return "";
 
     try {
       const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sourceLang)}&tl=${encodeURIComponent(targetTl)}&dt=t&q=${encodeURIComponent(clean.slice(0, 500))}`;
-      const r = await fetch(gUrl);
+      const r = await fetchWithTimeout(gUrl, 4500);
       if (r.ok) {
         const data = await r.json();
         if (Array.isArray(data) && Array.isArray(data[0])) {
@@ -869,7 +913,7 @@
 
     try {
       const mUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 450))}&langpair=${encodeURIComponent(sourceLang)}|${encodeURIComponent(targetTl)}`;
-      const r2 = await fetch(mUrl);
+      const r2 = await fetchWithTimeout(mUrl, 4500);
       if (r2.ok) {
         const d2 = await r2.json();
         const translated = d2 && d2.responseData && d2.responseData.translatedText;
@@ -1247,11 +1291,18 @@
   async function changeLanguage() {
     const lang = document.getElementById("langSelect").value;
     const list = appMode === "PODCAST" ? filteredPodcasts : filteredArticles;
-    if (list.length) {
-      await Promise.all(list.slice(0, 12).map(item => getLocalizedItem(item, lang)));
-    }
     renderFeed();
-    if (isPlayingTTS) speakCurrent(false);
+    updateDockUI();
+    if (list.length) {
+      await localizeListAndRefresh(list, lang);
+    }
+    if (isPlayingTTS) {
+      if (appMode === "PODCAST" && filteredPodcasts[currentPodcastIndex]) {
+        speakCustomItem(filteredPodcasts[currentPodcastIndex], currentPodcastIndex, false);
+      } else {
+        speakCurrent(false);
+      }
+    }
   }
 
   function updateRate() {
@@ -1260,7 +1311,13 @@
       podcastAudio.playbackRate = rate;
       return;
     }
-    if (isPlayingTTS) speakCurrent(false);
+    if (isPlayingTTS) {
+      if (appMode === "PODCAST" && filteredPodcasts[currentPodcastIndex]) {
+        speakCustomItem(filteredPodcasts[currentPodcastIndex], currentPodcastIndex, false);
+      } else {
+        speakCurrent(false);
+      }
+    }
   }
 
   function toggleRadio(index) {
