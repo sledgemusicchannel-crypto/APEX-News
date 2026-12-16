@@ -358,7 +358,6 @@
   let fallbackTimer = null;
   let activeUtterance = null;
   let lastAdvanceTs = 0;
-  let translateGeneration = 0;
 
   const translationCache = new Map();
   const synth = window.speechSynthesis || null;
@@ -627,39 +626,21 @@
   }
 
   async function localizeListAndRefresh(items, targetLang) {
-    const gen = ++translateGeneration;
-    const meta = LANG_META[targetLang] || { tl: "en", label: targetLang };
+    const meta = LANG_META[targetLang] || { tl: "en" };
     if (!items.length) return;
-
     const toTranslate = items.filter(item => {
       const srcTl = (item.srcLang || "en").split("-")[0];
       return srcTl !== meta.tl && !translationCache.has(`${item.uid}::${targetLang}`);
     });
-
     if (!toTranslate.length) {
       renderFeed();
-      updateDockUI();
       return;
     }
-
-    const np = document.getElementById("nowPlaying");
-    const prevNp = np ? np.textContent : "";
-    if (np && !isPlayingPodcast && !isPlayingTTS) {
-      np.textContent = `🌐 Translating to ${meta.label}...`;
-    }
-
-    const batchSize = 5;
+    const batchSize = 6;
     for (let i = 0; i < toTranslate.length; i += batchSize) {
-      if (gen !== translateGeneration) return;
       const chunk = toTranslate.slice(i, i + batchSize);
       await Promise.all(chunk.map(item => getLocalizedItem(item, targetLang)));
-      if (gen !== translateGeneration) return;
       renderFeed();
-      updateDockUI();
-    }
-
-    if (np && !isPlayingPodcast && !isPlayingTTS && np.textContent.startsWith("🌐 Translating")) {
-      np.textContent = prevNp;
       updateDockUI();
     }
   }
@@ -904,7 +885,7 @@
     renderFeed();
   }
 
-  async function fetchWithTimeout(url, timeoutMs = 5000) {
+  async function fetchWithTimeout(url, timeoutMs = 4500) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -920,12 +901,11 @@
 
     try {
       const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sourceLang)}&tl=${encodeURIComponent(targetTl)}&dt=t&q=${encodeURIComponent(clean.slice(0, 500))}`;
-      const r = await fetchWithTimeout(gUrl, 5000);
+      const r = await fetchWithTimeout(gUrl, 4500);
       if (r.ok) {
         const data = await r.json();
         if (Array.isArray(data) && Array.isArray(data[0])) {
           const out = data[0].map(part => (Array.isArray(part) ? part[0] : "")).join("").trim();
-          if (out && out.toLowerCase() !== clean.toLowerCase()) return out;
           if (out) return out;
         }
       }
@@ -933,7 +913,7 @@
 
     try {
       const mUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 450))}&langpair=${encodeURIComponent(sourceLang)}|${encodeURIComponent(targetTl)}`;
-      const r2 = await fetchWithTimeout(mUrl, 5000);
+      const r2 = await fetchWithTimeout(mUrl, 4500);
       if (r2.ok) {
         const d2 = await r2.json();
         const translated = d2 && d2.responseData && d2.responseData.translatedText;
