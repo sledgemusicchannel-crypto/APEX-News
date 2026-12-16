@@ -297,15 +297,22 @@
     { id: "GNEWS", name: "Google News", rss: "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en", srcLang: "en" }
   ];
 
-  // 3. Podcast Stations / RSS Feeds (Ancient History, Mysteries, Deep Dives & Similar Shows)
-  // Add direct XML/RSS feed URLs to `rss` for 4biddenknowledge and Paul Wallis / 5th Kind whenever available.
+  // 3. Real-Time Podcast Stations / RSS Feeds
   const PODCAST_STATIONS = [
     { id: "ALL_PODS", name: "🎙️ All Podcasts", rss: null, srcLang: "en" },
+    { id: "NPR_NEWS_NOW", name: "NPR News Now", rss: "https://feeds.npr.org/500005/podcast.xml", homeUrl: "https://www.npr.org/podcasts/500005/npr-news-now", srcLang: "en" },
+    { id: "THROUGHLINE", name: "Throughline (History)", rss: "https://feeds.npr.org/510333/podcast.xml", homeUrl: "https://www.npr.org/podcasts/510333/throughline", srcLang: "en" },
+    { id: "TED_RADIO", name: "TED Radio Hour", rss: "https://feeds.npr.org/510298/podcast.xml", homeUrl: "https://www.npr.org/podcasts/510298/ted-radio-hour", srcLang: "en" },
+    { id: "SHORT_WAVE", name: "Short Wave (Science)", rss: "https://feeds.npr.org/510351/podcast.xml", homeUrl: "https://www.npr.org/podcasts/510351/short-wave", srcLang: "en" },
+    { id: "HIDDEN_BRAIN", name: "Hidden Brain", rss: "https://feeds.npr.org/510308/podcast.xml", homeUrl: "https://hiddenbrain.org/", srcLang: "en" },
+    { id: "PLANET_MONEY", name: "Planet Money", rss: "https://feeds.npr.org/510289/podcast.xml", homeUrl: "https://www.npr.org/podcasts/510289/planet-money", srcLang: "en" },
+    { id: "LIFE_KIT", name: "Life Kit (Mindset & Habit)", rss: "https://feeds.npr.org/510338/podcast.xml", homeUrl: "https://www.npr.org/podcasts/510338/life-kit", srcLang: "en" },
+    { id: "RABBIT_HOLE", name: "Rabbit Hole Research", rss: "https://rabbitholeresearch.org/api/feed.xml", homeUrl: "https://rabbitholeresearch.org/", srcLang: "en" },
     {
       id: "4BK",
       name: "4biddenknowledge (Billy Carson)",
       rss: null,
-      homeUrl: "https://podcast.4biddenknowledge.ai/",
+      homeUrl: "https://billycarson.buzzsprout.com/",
       srcLang: "en"
     },
     {
@@ -313,20 +320,6 @@
       name: "The 5th Kind (Paul Wallis)",
       rss: null,
       homeUrl: "https://www.paulanhonywallis.com/",
-      srcLang: "en"
-    },
-    {
-      id: "RABBIT_HOLE",
-      name: "Rabbit Hole Research",
-      rss: "https://rabbitholeresearch.org/api/feed.xml",
-      homeUrl: "https://rabbitholeresearch.org/",
-      srcLang: "en"
-    },
-    {
-      id: "CA_HAUNTS",
-      name: "California Haunts & Mysteries",
-      rss: "https://media.rss.com/californiahauntsradio/feed.xml",
-      homeUrl: "https://media.rss.com/californiahauntsradio/",
       srcLang: "en"
     }
   ];
@@ -419,16 +412,17 @@
   function extractMediaFromItem(item) {
     const candidates = [];
     if (item.enclosure) {
-      if (item.enclosure.link) candidates.push({ url: item.enclosure.link, type: item.enclosure.type || "" });
-      if (Array.isArray(item.enclosure)) {
-        item.enclosure.forEach(enc => {
-          if (enc && enc.link) candidates.push({ url: enc.link, type: enc.type || "" });
-        });
-      }
+      const encList = Array.isArray(item.enclosure) ? item.enclosure : [item.enclosure];
+      encList.forEach(enc => {
+        if (!enc) return;
+        const encUrl = enc.link || enc.url || "";
+        if (encUrl) candidates.push({ url: encUrl, type: enc.type || "" });
+      });
     }
     if (Array.isArray(item.media)) {
       item.media.forEach(m => {
-        if (m && m.link) candidates.push({ url: m.link, type: m.type || "" });
+        const mUrl = m && (m.link || m.url);
+        if (mUrl) candidates.push({ url: mUrl, type: m.type || "" });
       });
     }
     const rawHtml = `${item.description || ""} ${item.content || ""}`;
@@ -488,13 +482,8 @@
     `).join("");
   }
 
-  async function fetchSingleRss(ch, rssUrl, now, maxAgeMs = MAX_ARTICLE_AGE_MS) {
-    const api = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
-    const res = await fetch(api);
-    const data = await res.json();
-    if (data.status !== "ok" || !Array.isArray(data.items)) return [];
-
-    return data.items
+  function normalizeFeedItems(ch, rawItems, now, maxAgeMs) {
+    return rawItems
       .map(item => {
         const parsedDate = new Date(item.pubDate).getTime();
         const pubDate = isNaN(parsedDate) ? now : parsedDate;
@@ -523,6 +512,59 @@
       .slice(0, 8);
   }
 
+  async function fetchXmlFallbackItems(rssUrl) {
+    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(rssUrl)}`;
+    const res = await fetch(proxyUrl);
+    if (!res.ok) return [];
+    const xmlText = await res.text();
+    const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+    if (doc.querySelector("parsererror")) return [];
+
+    const nodes = [...doc.querySelectorAll("item, entry")];
+    return nodes.map(node => {
+      const getText = (sel) => {
+        const el = node.querySelector(sel);
+        return el ? (el.textContent || "").trim() : "";
+      };
+      const encEl = node.querySelector("enclosure");
+      const linkEl = node.querySelector("link");
+      const hrefAttr = linkEl ? (linkEl.getAttribute("href") || getText("link")) : "";
+      return {
+        title: getText("title"),
+        description: getText("description") || getText("summary") || getText("content\\:encoded"),
+        pubDate: getText("pubDate") || getText("published") || getText("updated"),
+        author: getText("author") || getText("dc\\:creator"),
+        link: hrefAttr,
+        enclosure: encEl
+          ? {
+              link: encEl.getAttribute("url") || "",
+              type: encEl.getAttribute("type") || ""
+            }
+          : null
+      };
+    });
+  }
+
+  async function fetchSingleRss(ch, rssUrl, now, maxAgeMs = MAX_ARTICLE_AGE_MS) {
+    try {
+      const api = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
+      const res = await fetch(api);
+      const data = await res.json();
+      if (data.status === "ok" && Array.isArray(data.items) && data.items.length) {
+        return normalizeFeedItems(ch, data.items, now, maxAgeMs);
+      }
+    } catch (_) {}
+
+    try {
+      const xmlItems = await fetchXmlFallbackItems(rssUrl);
+      if (xmlItems.length) {
+        return normalizeFeedItems(ch, xmlItems, now, maxAgeMs);
+      }
+    } catch (_) {}
+
+    return [];
+  }
+
   async function loadAllFeeds() {
     const feedSources = CHANNELS.filter(c => c.rss);
     const now = Date.now();
@@ -534,11 +576,6 @@
         }
         return items;
       } catch (e) {
-        if (ch.fallbackRss) {
-          try {
-            return await fetchSingleRss(ch, ch.fallbackRss, now, MAX_ARTICLE_AGE_MS);
-          } catch (_) {}
-        }
         console.warn("Feed skipped:", ch.name);
       }
       return [];
@@ -571,7 +608,7 @@
     currentPodcastIndex = 0;
     renderChannelTabs();
     applyPodcastFilter();
-    if (isPlayingPodcast) playPodcastAt(0);
+    if (isPlayingPodcast && filteredPodcasts.length) playPodcastAt(0);
   }
 
   function applyPodcastFilter() {
@@ -587,18 +624,22 @@
 
   function renderPodcastFeed() {
     const container = document.getElementById("newsFeed");
+    const targetLang = document.getElementById("langSelect").value;
     const stationObj = PODCAST_STATIONS.find(s => s.id === activePodcastStation);
 
     if (!filteredPodcasts.length) {
       const hint = stationObj && stationObj.homeUrl
-        ? ` No direct RSS XML configured yet for ${stationObj.name}—visit <a href="${stationObj.homeUrl}" target="_blank" rel="noopener" style="color:var(--cyan);">${stationObj.homeUrl}</a> to copy its RSS XML link, or tap 🎙️ All Podcasts.`
+        ? ` No direct public RSS XML stream is configured yet for ${stationObj.name}—open <a href="${stationObj.homeUrl}" target="_blank" rel="noopener" style="color:var(--cyan);">${stationObj.homeUrl}</a> or tap 🎙️ All Podcasts to listen to active shows.`
         : ` Loading real-time podcast episodes... Tap ↻ Live to refresh.`;
       container.innerHTML = `<div class="status-msg">${hint}</div>`;
       return;
     }
 
     container.innerHTML = filteredPodcasts.map((pod, idx) => {
-      const isPlaying = isPlayingPodcast && idx === currentPodcastIndex;
+      const cached = translationCache.get(`${pod.link}::${targetLang}`);
+      const displayTitle = cached ? cached.title : pod.title;
+      const displayDesc = cached ? cached.desc : pod.desc;
+      const isPlaying = (isPlayingPodcast || isPlayingTTS) && idx === currentPodcastIndex;
       const isWatching = activeVideoIndex === idx;
       const hasAudio = Boolean(pod.audioUrl);
       const videoBadge = pod.videoUrl
@@ -607,8 +648,8 @@
       const actionLabel = isPlaying
         ? '🔊 Playing Episode...'
         : hasAudio
-          ? '▶ Tap to Play Episode'
-          : '🔊 Tap to Listen (Briefing / Summary)';
+          ? '▶ Tap to Play Audio'
+          : '🔊 Tap to Listen (Voice Briefing)';
 
       return `
         <article class="news-card ${isPlaying || isWatching ? 'speaking' : ''}" id="card-${idx}" onclick="playPodcastAt(${idx})">
@@ -616,8 +657,8 @@
             <span>Podcast: ${pod.sourceLabel}</span>
             <span class="time">${pod.timeStr}</span>
           </div>
-          <div class="card-title">${pod.title}</div>
-          <div class="card-desc">${pod.desc}</div>
+          <div class="card-title">${displayTitle}</div>
+          <div class="card-desc">${displayDesc}</div>
           <div class="card-actions">
             <div class="action-left">
               <span class="listen-tag">${actionLabel}</span>
@@ -649,20 +690,27 @@
 
     isPlayingTTS = false;
     currentPodcastIndex = index;
-    isPlayingPodcast = true;
 
     const rate = parseFloat(document.getElementById("rateSelect").value) || 0.80;
 
     if (pod.audioUrl) {
-      podcastAudio.src = pod.audioUrl;
-      podcastAudio.playbackRate = rate;
+      isPlayingPodcast = true;
       podcastAudio.onended = () => {
         if (!isPlayingPodcast || !filteredPodcasts.length) return;
         const nextIdx = (currentPodcastIndex + 1) % filteredPodcasts.length;
         playPodcastAt(nextIdx);
       };
+      podcastAudio.onerror = () => {
+        stopPodcastAudio();
+        isPlayingTTS = true;
+        speakCustomItem(pod, index, true);
+      };
+      podcastAudio.src = pod.audioUrl;
+      podcastAudio.playbackRate = rate;
       podcastAudio.play().catch(() => {
-        document.getElementById("nowPlaying").textContent = `🎙️ Tap again to play episode: ${pod.title}`;
+        stopPodcastAudio();
+        isPlayingTTS = true;
+        speakCustomItem(pod, index, true);
       });
       document.getElementById("playPauseBtn").textContent = "⏸ Pause";
       document.getElementById("nowPlaying").textContent = `🎙️ [${index + 1}/${filteredPodcasts.length}] ${pod.channelName}: ${pod.title}`;
@@ -670,8 +718,6 @@
       scrollToCard(index);
       updateMediaSession(pod, null);
     } else {
-      // Fallback to spoken summary if episode has no direct audio enclosure
-      isPlayingPodcast = false;
       isPlayingTTS = true;
       speakCustomItem(pod, index, true);
     }
@@ -1163,7 +1209,12 @@
     if (isPlayingTTS) speakCurrent(true); else { renderFeed(); scrollToCard(currentIndex); }
   }
 
-  function changeLanguage() {
+  async function changeLanguage() {
+    const lang = document.getElementById("langSelect").value;
+    const list = appMode === "PODCAST" ? filteredPodcasts : filteredArticles;
+    if (list.length) {
+      await Promise.all(list.slice(0, 12).map(item => getLocalizedArticle(item, lang)));
+    }
     renderFeed();
     if (isPlayingTTS) speakCurrent(false);
   }
