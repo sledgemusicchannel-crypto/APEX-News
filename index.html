@@ -157,10 +157,10 @@
     </select>
 
     <select id="rateSelect" onchange="updateRate()">
-      <option value="0.9">0.9x Calm</option>
-      <option value="1.0" selected>1.0x Normal</option>
-      <option value="1.2">1.2x Brisk</option>
-      <option value="1.4">1.4x Fast</option>
+      <option value="0.65">0.65x Slow &amp; Easy</option>
+      <option value="0.80" selected>0.80x Clear (Default)</option>
+      <option value="0.92">0.92x Standard</option>
+      <option value="1.05">1.05x Brisk</option>
     </select>
 
     <button class="pill-btn" onclick="loadAllFeeds()">↻ Live</button>
@@ -441,12 +441,12 @@
 
   function buildSpokenText(channelName, title, desc, targetLang) {
     const base = (targetLang || "en-US").split("-")[0].toLowerCase();
-    const safeTitle = (title || "").trim();
-    const safeDesc = (desc || "").trim();
+    const safeTitle = (title || "").trim().replace(/([.!?])\s+/g, "$1 ... ");
+    const safeDesc = (desc || "").trim().replace(/([.!?])\s+/g, "$1 ... ");
     if (base === "zh") {
-      return `${channelName}。${safeTitle}。${safeDesc}`;
+      return `${channelName}。…… ${safeTitle}。…… ${safeDesc}`;
     }
-    return `${channelName}. ${safeTitle}. ${safeDesc}`;
+    return `${channelName}. ... ${safeTitle}. ... ${safeDesc}`;
   }
 
   function splitTextForAudio(text, maxLen = 120) {
@@ -502,7 +502,6 @@
       if (!isPlayingTTS || session !== playSessionId) return;
       if (urlIdx >= urls.length) {
         if (!anyAudioPlayed) {
-          // Audio stream failed/blocked in browser; pause auto-advance so list does not spin silently
           isPlayingTTS = false;
           document.getElementById("playPauseBtn").textContent = "▶ Play Nonstop";
           document.getElementById("nowPlaying").textContent = "Audio voice unavailable in this browser — tap a card or use 24/7 Live Radio above";
@@ -623,7 +622,7 @@
 
     const art = filteredArticles[currentIndex];
     const lang = document.getElementById("langSelect").value;
-    const rate = parseFloat(document.getElementById("rateSelect").value);
+    const rate = parseFloat(document.getElementById("rateSelect").value) || 0.80;
     const meta = LANG_META[lang] || { label: lang, ttsCodes: ["en-US", "en"] };
 
     document.getElementById("playPauseBtn").textContent = "⏸ Pause Audio";
