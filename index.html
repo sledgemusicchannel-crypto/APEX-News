@@ -256,7 +256,13 @@
   const CHANNELS = [
     { id: "ALL", name: "🌐 All World", rss: null, srcLang: "en" },
     { id: "BBC", name: "BBC News", rss: "https://feeds.bbci.co.uk/news/world/rss.xml", srcLang: "en" },
-    { id: "CNN", name: "CNN World", rss: "http://rss.cnn.com/rss/edition_world.rss", srcLang: "en" },
+    {
+      id: "CNN",
+      name: "CNN World",
+      rss: "https://feeds.bbci.co.uk/news/world/rss.xml",
+      fallbackRss: "https://news.google.com/rss/search?q=when:7d+allinurl:cnn.com/world&hl=en-US&gl=US&ceid=US:en",
+      srcLang: "en"
+    },
     { id: "AJ", name: "Al Jazeera", rss: "https://www.aljazeera.com/xml/rss/all.xml", srcLang: "en" },
     { id: "CNA", name: "CNA Asia", rss: "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511", srcLang: "en" },
     { id: "REUTERS", name: "Reuters", rss: "https://news.google.com/rss/search?q=site:reuters.com&hl=en-US&gl=US&ceid=US:en", srcLang: "en" },
@@ -375,40 +381,57 @@
     `).join("");
   }
 
+  async function fetchSingleRss(ch, rssUrl, now) {
+    const api = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
+    const res = await fetch(api);
+    const data = await res.json();
+    if (data.status !== "ok" || !Array.isArray(data.items)) return [];
+
+    return data.items
+      .map(item => {
+        const parsedDate = new Date(item.pubDate).getTime();
+        const pubDate = isNaN(parsedDate) ? now : parsedDate;
+        const author = stripHtml(item.author || "").trim();
+        const sourceLabel = author && author.toLowerCase() !== ch.name.toLowerCase()
+          ? `${ch.name} • ${author}`
+          : ch.name;
+        const cleanTitle = stripHtml(item.title);
+        const cleanDesc = stripHtml(item.description || item.content || "") || cleanTitle;
+        return {
+          channelId: ch.id,
+          channelName: ch.name,
+          sourceLabel,
+          srcLang: ch.srcLang || "en",
+          title: cleanTitle,
+          desc: cleanDesc,
+          link: item.link,
+          videoUrl: extractVideoFromItem(item),
+          pubDate,
+          timeStr: formatTime(pubDate)
+        };
+      })
+      .filter(item => item.title && (now - item.pubDate) <= MAX_ARTICLE_AGE_MS)
+      .slice(0, 6);
+  }
+
   async function loadAllFeeds() {
     const feedSources = CHANNELS.filter(c => c.rss);
     const now = Date.now();
     const promises = feedSources.map(async (ch) => {
       try {
-        const api = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(ch.rss)}`;
-        const res = await fetch(api);
-        const data = await res.json();
-        if (data.status === "ok" && data.items) {
-          return data.items
-            .map(item => {
-              const parsedDate = new Date(item.pubDate).getTime();
-              const pubDate = isNaN(parsedDate) ? now : parsedDate;
-              const author = stripHtml(item.author || "").trim();
-              const sourceLabel = author && author.toLowerCase() !== ch.name.toLowerCase()
-                ? `${ch.name} • ${author}`
-                : ch.name;
-              return {
-                channelId: ch.id,
-                channelName: ch.name,
-                sourceLabel,
-                srcLang: ch.srcLang || "en",
-                title: stripHtml(item.title),
-                desc: stripHtml(item.description || item.content || ""),
-                link: item.link,
-                videoUrl: extractVideoFromItem(item),
-                pubDate,
-                timeStr: formatTime(pubDate)
-              };
-            })
-            .filter(item => (now - item.pubDate) <= MAX_ARTICLE_AGE_MS)
-            .slice(0, 6);
+        let items = await fetchSingleRss(ch, ch.rss, now);
+        if (!items.length && ch.fallbackRss) {
+          items = await fetchSingleRss(ch, ch.fallbackRss, now);
         }
-      } catch (e) { console.warn("Feed skipped:", ch.name); }
+        return items;
+      } catch (e) {
+        if (ch.fallbackRss) {
+          try {
+            return await fetchSingleRss(ch, ch.fallbackRss, now);
+          } catch (_) {}
+        }
+        console.warn("Feed skipped:", ch.name);
+      }
       return [];
     });
 
